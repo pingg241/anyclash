@@ -1,0 +1,53 @@
+/* anyclash keeps Adwaita and changes only what carries meaning:
+   the brand accent, numbers that must line up, and a few labels. */
+
+@define-color accent_bg_color #4c5fd5;
+@define-color accent_fg_color #ffffff;
+
+/* Numbers that change every second must not make the layout jitter. */
+.tnum { font-feature-settings: "tnum"; }
+
+/* Overview */
+.status-title { font-size: 28px; font-weight: 800; letter-spacing: -0.01em; }
+.status-dot { min-width: 10px; min-height: 10px; border-radius: 99px; background: @success_color; }
+.status-dot.off { background: alpha(currentColor, 0.25); }
+.metric { font-size: 22px; font-weight: 700; font-feature-settings: "tnum"; }
+.metric-unit { font-size: 13px; font-weight: 600; opacity: 0.55; }
+.metric-name { font-size: 12px; font-weight: 600; opacity: 0.55; }
+
+/* Sidebar */
+.sidebar-section { font-size: 12px; font-weight: 700; opacity: 0.55; margin: 14px 12px 4px 12px; }
+.navigation-sidebar .pick { font-size: 12px; opacity: 0.6; }
+.navigation-sidebar row:selected .pick { opacity: 0.8; }
+.power { padding: 10px 12px 12px 12px; }
+.power .speed { font-size: 12px; opacity: 0.6; font-feature-settings: "tnum"; }
+.mode button { padding-top: 4px; padding-bottom: 4px; font-weight: 500; }
+.mode button:checked { font-weight: 700; }
+
+/* Nodes */
+.delay { font-feature-settings: "tnum"; font-size: 13px; font-weight: 600; }
+.delay.none { opacity: 0.4; font-weight: 400; }
+.pick-mark { color: @accent_color; }
+
+/* Rules */
+.target { padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600;
+          background: alpha(@accent_bg_color, 0.14); color: @accent_color; }
+.target.direct { background: alpha(currentColor, 0.07); color: alpha(currentColor, 0.75); }
+.target.reject { background: alpha(@error_bg_color, 0.14); color: @error_color; }
+.rule-index { font-feature-settings: "tnum"; font-size: 12px; opacity: 0.45; min-width: 20px; }
+row.rule-hit { background-color: alpha(@accent_bg_color, 0.12); }
+row.rule-hit .rule-index { opacity: 1; color: @accent_color; font-weight: 700; }
+row.verdict label.title { font-size: 15px; font-weight: 600; }
+
+/* Connections */
+columnview.conns > listview > row > cell { padding: 8px 10px; }
+columnview.conns .host { font-weight: 600; }
+.conns-wrap { margin: 0 12px 12px 12px; }
+
+/* Logs */
+.log-line { font-family: monospace; font-size: 12.5px; }
+.log-level { font-family: monospace; font-size: 11px; font-weight: 800; min-width: 44px; }
+
+/* Dialogs */
+.hint { font-size: 13px; opacity: 0.7; }
+.preview-hit { color: @success_color; }

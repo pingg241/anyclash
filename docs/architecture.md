@@ -72,7 +72,7 @@ Clash Verge Rev 与 FlClash 两行取自 V2EX 上的用户讨论，其余是对�
 |---|---|---|
 | Android | Kotlin + Jetpack Compose + Material 3 | 系统一等公民；动态取色、预测式返回、快捷设置磁贴、通知栏控制都是原生能力；`:core` 进程与界面进程分离 |
 | Windows | C# + WinUI 3（Windows App SDK），CommunityToolkit.Mvvm | 唯一真正的 Fluent 控件库，Mica 材质、标题栏融合、托盘与跳转列表；Native AOT 编译，启动快、无 JIT，常驻内存小 |
-| Linux | Rust + gtk4-rs + libadwaita，界面用 Blueprint 描述 | GNOME 生态的原生外观（自适应布局、深浅色、强调色跟随系统），在 KDE 下也表现正常；Rust 绑定是 GTK 官方维护、最成熟的一套 |
+| Linux | Rust + gtk4-rs + libadwaita，界面直接用 Rust 构建 | GNOME 生态的原生外观（自适应布局、深浅色、强调色跟随系统），在 KDE 下也表现正常；Rust 绑定是 GTK 官方维护、最成熟的一套 |
 
 三端不是三套产品：信息架构（概览、代理、规则、连接与日志、订阅与内核、设置）、配色（主色靛蓝 `#4C5FD5`）、文案和状态逻辑完全一致，差异只在控件和交互习惯。所有状态与业务逻辑都在 Zig 共用层，界面层只是一层薄视图，这样三套界面的代码量都能控制在几千行。
 

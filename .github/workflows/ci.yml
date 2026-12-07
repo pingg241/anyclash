@@ -80,3 +80,18 @@ jobs:
       - run: chmod +x native/zig-out/bin/* dist/*
       - run: scripts/check-configs.sh native/zig-out/bin/anyclash dist
 
+
+  linux-ui:
+    name: Linux 界面（GTK4 + libadwaita）
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+      - run: cargo clippy --locked -- -D warnings
+        working-directory: linux

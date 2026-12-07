@@ -13,3 +13,6 @@ kernels/*/anycore-*
 *.iml
 .DS_Store
 Thumbs.db
+
+# Rust
+linux/target/
