@@ -19,6 +19,16 @@ const char *ac_version(void);
  *   {"ok":false,"error":"..."} */
 char *ac_compile(const char *profile_json, size_t len, uint8_t kernel);
 
+/* 从内核发布清单 kernels.json 里挑出本机平台上某个内核的包。返回 JSON 信封，用 ac_free 释放：
+ *   {"ok":true,"target":"linux-amd64","artifact":{"kernel","version","target","url","size","sha256"}}
+ *   {"ok":false,"error":"..."} */
+char *ac_kernel_pick(const char *manifest_json, size_t len, uint8_t kernel);
+
+enum ac_kernel_check { AC_CHECK_OK = 0, AC_CHECK_SIZE = 1, AC_CHECK_HASH = 2, AC_CHECK_MALFORMED = 3 };
+
+/* 校验下载好的内核包：大小与 SHA-256（十六进制）都要对上。 */
+uint8_t ac_kernel_check(const uint8_t *data, size_t len, uint64_t size, const char *sha256_hex, size_t hex_len);
+
 /* 释放本库返回的字符串；NULL 无操作。 */
 void ac_free(char *s);
 

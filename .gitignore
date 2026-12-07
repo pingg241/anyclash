@@ -6,7 +6,6 @@ native/zig-out/
 /dist/
 kernels/*/anycore-*
 
-# Flutter 由 app/.gitignore 管理
 
 # 编辑器与系统
 .idea/

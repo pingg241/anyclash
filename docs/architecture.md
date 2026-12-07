@@ -1,33 +1,36 @@
 # anyclash 架构与技术选型
 
-> 状态：M0（骨架）。本文是后续开发的依据，标注「待定」的地方需要项目负责人拍板。
+> 状态：M0（骨架）。界面已改为三端各自原生实现，设计稿见 PR 说明里的链接。标注「待定」的地方需要项目负责人拍板。
 
 ## 1. 一页纸结论
 
 anyclash 是一个同时适配 **mihomo、sing-box、Xray** 三个内核的代理客户端，覆盖 **Android、Windows、Linux**。
 
 ```
-┌──────────────────────────── 界面进程 ────────────────────────────┐
-│  Flutter（Dart，AOT 编译为本机代码，Impeller 渲染）               │
-│        │ dart:ffi（同步调用，零拷贝，无平台通道）                  │
-│  libanyclash（Zig，无运行时，C ABI，约 250 KB）                    │
-│   统一配置模型 · 三内核配置编译 · 订阅解析 · 配置存储与撤销         │
-│   内核进程管理 · 控制协议客户端 · 系统代理 · 崩溃恢复              │
-└───────────────┬──────────────────────────────────────────────────┘
+┌───────────────────────────── 界面进程（各平台原生）─────────────────────────────┐
+│  Android：Kotlin + Jetpack Compose（Material 3）                                 │
+│  Windows：C# + WinUI 3（Windows App SDK，Mica，Native AOT）                       │
+│  Linux：  Rust + GTK4 + libadwaita                                               │
+│        │ C ABI（JNI / LibraryImport / extern "C"），跨边界一律 UTF-8 JSON          │
+│  libanyclash（Zig，无运行时，约 250 KB）                                          │
+│   统一配置模型 · 三内核配置编译 · 订阅解析 · 配置存储与撤销 · 内核按需下载        │
+│   内核进程管理 · 控制协议客户端 · 系统代理 · 崩溃恢复                             │
+└───────────────┬────────────────────────────────────────────────────────────────┘
                 │ 本地套接字 · JSON Lines 控制协议（docs/protocol.md）
-┌───────────────┴──────── 内核进程（每个内核一个，同时只跑一个）──────┐
-│  anycore-mihomo │ anycore-singbox │ anycore-xray                    │
-│  Go：官方内核源码原样编译进来 + 共用的 kernels/bridge（约 300 行）  │
-└──────────────────────────────────────────────────────────────────┘
-平台层（各自原生）：Android VpnService（Kotlin）· Windows wintun + 服务 · Linux CAP_NET_ADMIN
+┌───────────────┴──────── 内核进程（每个内核一个，同时只跑一个，用到才下载）──────┐
+│  anycore-mihomo │ anycore-singbox │ anycore-xray                                  │
+│  Go：官方内核源码原样编译进来 + 共用的 kernels/bridge（约 300 行）                │
+└────────────────────────────────────────────────────────────────────────────────┘
+平台层（各自原生）：Android VpnService · Windows wintun + 服务 · Linux CAP_NET_ADMIN
 ```
 
-四个关键决定：
+五个关键决定：
 
-1. **界面用 Flutter，一套代码三端**：一致的设计语言，本机代码渲染，不是 WebView。
-2. **共用层用 Zig**（采纳你的建议）：它在界面进程里，没有 GC 和运行时，用 C ABI 同时服务 Dart 和 Kotlin。
+1. **三端各写原生界面**：Android 用 Compose，Windows 用 WinUI 3，Linux 用 GTK4 + libadwaita。每端遵守自己系统的设计规范和交互习惯，共用同一套信息架构、配色和文案。
+2. **共用层用 Zig**：界面之下的所有逻辑只写一份，三种界面语言通过同一个 C ABI 调用，界面层只负责展示和交互。
 3. **内核各自原生嵌入**：每个内核由官方 Go 源码直接编译进一个独立的受控进程，不翻译、不魔改、不跑三合一大杂烩。
-4. **一份统一配置，编译到三个内核**：切换内核不丢配置；内核实际收到的配置随时可见，表达不了的设置明确提示，绝不静默丢弃。
+4. **内核按需下载**：安装包不带内核，用到哪个下载哪个，校验 SHA-256 与签名后启用，保留上一版可回退。
+5. **一份统一配置，编译到三个内核**：切换内核不丢配置；内核实际收到的配置随时可见，表达不了的设置明确提示，绝不静默丢弃。
 
 ## 2. 调研
 
@@ -44,7 +47,7 @@ anyclash 是一个同时适配 **mihomo、sing-box、Xray** 三个内核的代�
 
 Clash Verge Rev 与 FlClash 两行取自 V2EX 上的用户讨论，其余是对其界面与交互的评估。
 
-共性结论：痛点几乎都不在内核，而在**状态管理**（系统代理残留、TUN 状态丢失、订阅覆盖改动）和**可见性**（配置是黑盒、错误说不清）。界面框架本身不是问题，Flutter 客户端难看是设计问题。
+共性结论：痛点几乎都不在内核，而在**状态管理**（系统代理残留、TUN 状态丢失、订阅覆盖改动）和**可见性**（配置是黑盒、错误说不清）。界面框架本身不是问题，难看是设计问题；但三端各自用原生控件，才能在每个系统上都像「本地应用」。
 
 ### 2.2 三个内核的集成要点（以本仓库锁定版本实测）
 
@@ -60,19 +63,20 @@ Clash Verge Rev 与 FlClash 两行取自 V2EX 上的用户讨论，其余是对�
 
 三个内核的依赖树互相冲突（quic-go、gVisor、sing 系列库版本各不相同，mihomo 还用的是 metacubex 分叉），**不能编进同一个 Go 程序**，也不能在一个进程里加载多个 Go 动态库（每个都带自己的运行时）。这直接决定了「一个内核一个进程」。
 
+
 ## 3. 关键选型与取舍
 
-### 3.1 界面：Flutter（推荐）
+### 3.1 界面：三端各自原生
 
-| 方案 | 优点 | 缺点 |
+| 平台 | 技术 | 理由 |
 |---|---|---|
-| **Flutter**（推荐） | 一套设计系统三端一致；AOT 本机代码 + Impeller；Linux（GTK）与 Windows 支持成熟；`dart:ffi` 直连 Zig，无平台通道开销 | 桌面原生控件感需要自己打磨 |
-| 各平台原生（Compose + WinUI 3 + GTK4） | 最「原生」 | 工作量约三倍，三端体验必然走样 |
-| Compose Multiplatform | Android 原生 | 桌面跑在 JVM 上，常驻内存数百 MB、启动慢 |
-| Tauri / Wails / Electron | Web 生态 | WebView 常驻开销（上面 Verge 的问题），Linux WebKitGTK 性能差 |
-| Qt / QML、Slint | 性能好 | Android 体验弱或生态太新，设计迭代慢 |
+| Android | Kotlin + Jetpack Compose + Material 3 | 系统一等公民；动态取色、预测式返回、快捷设置磁贴、通知栏控制都是原生能力；`:core` 进程与界面进程分离 |
+| Windows | C# + WinUI 3（Windows App SDK），CommunityToolkit.Mvvm | 唯一真正的 Fluent 控件库，Mica 材质、标题栏融合、托盘与跳转列表；Native AOT 编译，启动快、无 JIT，常驻内存小 |
+| Linux | Rust + gtk4-rs + libadwaita，界面用 Blueprint 描述 | GNOME 生态的原生外观（自适应布局、深浅色、强调色跟随系统），在 KDE 下也表现正常；Rust 绑定是 GTK 官方维护、最成熟的一套 |
 
-「各自原生实现」我的理解是：**内核原生嵌入**、**系统集成按平台原生写**（VpnService、wintun、netlink），界面则用一套编译到本机代码的 Flutter。如果你指的是三端各写一套原生界面，见第 9 节。
+三端不是三套产品：信息架构（概览、代理、规则、连接与日志、订阅与内核、设置）、配色（主色靛蓝 `#4C5FD5`）、文案和状态逻辑完全一致，差异只在控件和交互习惯。所有状态与业务逻辑都在 Zig 共用层，界面层只是一层薄视图，这样三套界面的代码量都能控制在几千行。
+
+对比过的方案：Flutter（已否决：控件不原生，桌面上质感不足）；Compose Multiplatform（桌面跑在 JVM 上，常驻内存数百 MB）；Tauri / Electron（WebView 常驻开销，正是 Verge 被吐槽的地方）；Qt（Android 体验弱）。
 
 ### 3.2 共用层：Zig（采纳）
 
@@ -83,21 +87,23 @@ Clash Verge Rev 与 FlClash 两行取自 V2EX 上的用户讨论，其余是对�
 - 统一配置模型、校验、编译到三个内核（本 PR 已实现骨架）
 - 订阅下载与解析：分享链接、Base64、Clash YAML、sing-box JSON（YAML 解析用 Zig 直接编译的 C 库 libfyaml）
 - 配置存储：原子写入、历史版本与撤销
+- 内核按需下载、校验、安装与回退（见 3.5）
 - 桌面上的内核进程管理、崩溃重启、控制协议客户端
 - 系统代理设置与崩溃恢复（Windows WinINet、Linux GNOME/KDE）
-- 桌面特权助手 `anyclash-helper`（同一份 Zig 代码编出的小可执行文件，见 3.5）
+- 桌面特权助手 `anyclash-helper`（同一份 Zig 代码编出的小可执行文件，见 3.6）
 
 **不放在 Zig 里的**
 
 - 任何内核功能：内核永远是官方 Go 代码，Zig 不重写协议
-- 界面：Flutter
+- 界面：三端各自的原生界面（见 3.1）
 - Android 系统 API：Kotlin 薄层（VpnService、通知、快捷设置磁贴）
 
 **边界与 FFI**
 
 | 边界 | 方式 | 说明 |
 |---|---|---|
-| Dart ⇄ Zig | `dart:ffi` 调 C ABI | 同步调用；跨边界一律 UTF-8 JSON，ABI 只有少数几个函数（见 `native/include/anyclash.h`）；事件用 `NativeCallable.listener` 回推 |
+| C# ⇄ Zig（Windows） | `LibraryImport` P/Invoke 调 C ABI | 源生成的封送代码，兼容 Native AOT；跨边界一律 UTF-8 JSON，ABI 只有少数几个函数（见 `native/include/anyclash.h`） |
+| Rust ⇄ Zig（Linux） | `extern "C"` 直接链接 | 由头文件生成绑定，零额外开销 |
 | Kotlin ⇄ Zig | JNI 调同一个 C ABI | Android 上 VpnService 拿到 fd 后交给 Zig |
 | Zig ⇄ Go 内核 | 进程边界 + 本地套接字 | JSON Lines 控制协议；Android 上 TUN fd 用 `SCM_RIGHTS` 传递 |
 
@@ -106,6 +112,7 @@ Clash Verge Rev 与 FlClash 两行取自 V2EX 上的用户讨论，其余是对�
 **为什么不是 Rust**：Rust 生态更成熟（serde、tokio），是同样稳妥的选择。选 Zig 是因为：C 互操作零成本（直接编译 C 依赖）、交叉编译一条命令覆盖 Android/Windows/Linux（本 PR 已验证 `aarch64-linux-android` 与 `x86_64-windows-gnu`）、产物极小、编译快，而这一层体量小、边界清楚，用不上 Rust 的大型生态。
 
 **风险与对策**：Zig 尚未 1.0，标准库每个版本都有破坏性改动（这次从文档写法迁到 0.17 就碰到构建 API 改名）。对策是锁定版本（`build.zig.zon` 与 CI 都固定 0.17.1）、标准库只用窄面（内存、JSON、文件、HTTP），升级 Zig 作为独立的 PR 处理。
+
 
 ### 3.3 内核集成：每个内核一个受控进程
 
@@ -125,7 +132,8 @@ kernels/
 
 嵌入的好处：内核原样运行（性能就是内核本身的性能），而界面看到的是**同一套控制协议**，流量统计直接读内核内部计数器，不经过任何 HTTP API。
 
-**Android 的特别处理**：桌面上内核是独立可执行文件；Android 上把同一份适配器编成 `c-shared` 动态库，在独立的 `:core` 服务进程里 `System.loadLibrary` 加载（一个进程只有一个 Go 运行时），切换内核时重启该进程。这样不需要从 APK 里执行二进制，TUN fd 也在进程内直接交给内核。
+**Android 的特别处理**：桌面上内核是独立可执行文件；Android 上把同一份适配器编成 `c-shared` 动态库，下载到应用私有目录并设为只读后，在独立的 `:core` 服务进程里用 `System.load` 加载（一个进程只有一个 Go 运行时），切换内核时重启该进程。这样不需要执行二进制（Android 10 起禁止从数据目录 exec），TUN fd 也在进程内直接交给内核。
+
 
 ### 3.4 统一配置模型
 
@@ -157,37 +165,40 @@ kernels/
 | 拒绝作为兜底 | 支持 | 降级：直连 | 支持 |
 | 三种出站模式 | 统一编译为规则，三内核行为一致 | 同左 | 同左 |
 
-### 3.5 各平台的系统代理与 TUN
+
+### 3.5 内核按需下载
+
+安装包不带任何内核（Windows 安装包约 15 MB、Android 约 10 MB），第一次启动时让用户选一个内核（默认 mihomo），之后在「订阅与内核」页随时下载、切换、升级或回退。
+
+- **来源**：只从 anyclash 自己的 GitHub Releases 下载，每个发布附带清单 `kernels.json`，列出每个内核、版本、平台的下载地址、大小和 SHA-256。清单本身用 minisign 签名，公钥编译进 libanyclash。
+- **校验**：下载完先验签名再验 SHA-256，任一不符就丢弃并说明原因，绝不启用。
+- **安装**：解压到数据目录的 `kernels/<名称>/<版本>/`，原子切换「当前版本」指针；保留上一个版本，升级后启动失败自动回退。Android 上设为只读后再加载（Android 14 对动态加载文件的要求）。
+- **网络**：已有内核在运行时先经当前代理下载，失败再直连；支持断点续传和镜像地址；可以导入离线包，给完全没网的首次安装用。
+- **实现位置**：全部在 Zig 共用层（`native/src/kernels.zig`），三端界面只显示进度。
+
+### 3.6 各平台的系统代理与 TUN
 
 | 平台 | 系统代理 | TUN |
 |---|---|---|
-| Android | 不需要 | `VpnService.Builder` 建立后把 fd 交给内核；分应用代理用 `addAllowedApplication` / `addDisallowedApplication` |
+| Android | 不需要 | `VpnService.Builder` 建立后把 fd 交给内核；分应用代理用 `addAllowedApplication` / `addDisallowedApplication`，改动后不重连 VPN 直接热更新 |
 | Windows | WinINet `InternetSetOption`，退出与崩溃后恢复 | 内核自带 wintun；需要管理员权限，由一次性安装的 `anyclash-helper` 服务代为启动内核，之后不再弹 UAC |
-| Linux | GNOME `gsettings`、KDE `kwriteconfig`，并写环境变量提示 | 内核需要 `CAP_NET_ADMIN`：安装时由 `anyclash-helper`（systemd 单元或 polkit 一次授权）以该能力启动内核 |
+| Linux | GNOME `gsettings`、KDE `kwriteconfig`，并写环境变量提示 | 内核需要 `CAP_NET_ADMIN`：由 `anyclash-helper`（systemd 单元，polkit 授权一次）以该能力启动内核 |
 
-`anyclash-helper` 只接受一种请求：「以某个内核运行某个配置文件」，只听当前登录用户的本地套接字，攻击面极小。
+`anyclash-helper` 只接受一种请求：「以某个已校验的内核运行某个配置文件」，只听当前登录用户的本地套接字，攻击面极小。
 
-### 3.6 性能策略
+### 3.7 性能策略
 
 - **数据面与界面分离**：关掉窗口就是退出界面进程，代理继续由内核进程承载；常驻内存只有内核本身。
+- **界面本机编译**：Windows 用 Native AOT，Linux 是 Rust，Android 是 ART 预编译；不跑 WebView、不带额外渲染引擎。
 - **共用层零运行时**：Zig 没有 GC，配置编译、订阅解析在微秒到毫秒级。
-- **控制协议只推变化**：流量每秒最多一条，空闲时不推；连接列表推增量；息屏（Android）停止推送。
-- **大列表虚拟化**：节点、连接、日志用惰性列表，几千个节点不卡。
+- **控制协议只推变化**：流量每秒最多一条，空闲时不推；连接列表推增量；息屏（Android）或窗口最小化时停止推送。
+- **大列表虚拟化**：节点、连接、日志用各平台的惰性列表（`LazyColumn`、`ItemsRepeater`、`GtkListView`），几千个节点不卡。
 - **测速在内核侧并发**：用内核自己的测速能力，结果逐个回推，不阻塞界面。
 - **构建**：Go 用 `-trimpath -s -w`，Zig 用 ReleaseFast 并去符号，后续评估 Go PGO。
 
-## 4. 功能清单与 MVP
+## 4. 功能清单
 
-**MVP（v0.1 = M1 + 桌面 TUN）**
-
-- 订阅：URL、剪贴板、分享链接、二维码（Android）导入；自动更新，失败时经当前代理重试并说清原因，保留旧节点
-- 节点：列表、分组、并发测速、一键切换
-- 三种出站模式；三个内核一键切换
-- 系统代理（桌面）、VPN（Android）、TUN（桌面，经 `anyclash-helper`）
-- 概览：连接状态、当前出口、实时流量
-- 「最终配置」页、日志页
-
-**之后**：可视化规则编辑与命中测试、规则集管理、连接页、DNS 设置、按应用代理（Android）、配置历史与撤销、内核更新、托盘与全局快捷键、开机自启、备份与同步、多语言、Android 快捷设置磁贴。
+完整清单见 [features.md](features.md)，按页面列出，并标了每项在哪个里程碑完成。
 
 ## 5. 要规避的反人类设计
 
@@ -209,20 +220,25 @@ kernels/
 | 设置散落、开关成堆 | 分层：常用 / 网络 / 高级，并可搜索 |
 | 日志刷屏不可读 | 结构化日志，默认只显示警告以上，按连接聚合 |
 | Android 耗电 | 息屏停推送、无轮询；通知栏可直接切节点和断开 |
+| 安装包里塞三个内核，动辄上百 MB | 内核按需下载，用哪个下哪个 |
+| 内核升级坏了只能重装 | 保留上一版，启动失败自动回退 |
+| Android 改分应用列表要断开重连 | 热更新，不断线 |
 
 ## 6. 目录结构
 
 ```
 anyclash/
-├─ app/                  Flutter 界面（android/ linux/ windows/ lib/）
+├─ android/              Kotlin + Compose 界面（M1 起）
+├─ windows/              C# + WinUI 3 界面（M1 起）
+├─ linux/                Rust + GTK4 + libadwaita 界面（M1 起）
 ├─ native/               Zig 共用层 libanyclash 与命令行 anyclash
 │  ├─ include/anyclash.h C ABI
-│  └─ src/               model · compile · emit/{mihomo,singbox,xray} · yaml · root(C ABI) · cli
+│  └─ src/               model · compile · emit/{mihomo,singbox,xray} · yaml · kernels · root(C ABI) · cli
 ├─ kernels/              Go 内核适配器
 │  ├─ bridge/            共用：入口、控制协议、fd 接收
 │  └─ mihomo/ singbox/ xray/
 ├─ examples/             统一模型示例
-├─ docs/                 本文档、控制协议
+├─ docs/                 本文档、功能清单、控制协议
 ├─ scripts/              构建与校验脚本
 └─ .github/workflows/    CI
 ```
@@ -231,19 +247,18 @@ anyclash/
 
 | 里程碑 | 内容 | 完成标志 |
 |---|---|---|
-| **M0 骨架**（本 PR） | 三层骨架可编译；统一模型能编译到三个内核并由真实内核校验；界面经 FFI 显示最终配置 | CI 全绿 |
-| **M1 能用** | 订阅导入与解析、节点与测速、桌面系统代理、Android VPN、三内核启停与切换、实时流量、日志 | 三端日常可用 |
-| **M2 好用** | 桌面 TUN 与助手服务、规则编辑与命中测试、连接页、DNS、按应用代理、撤销、原生配置直通 | 发布 v0.1 |
-| **M3 精致** | 托盘与快捷键、开机自启、备份同步、多语言、磁贴、动效打磨 | 发布 v0.2 |
+| **M0 骨架**（本 PR） | Zig 共用层与三个内核适配器可编译；统一模型能编译到三个内核并由真实内核校验；内核清单与校验；三端设计稿 | CI 全绿，设计稿定稿 |
+| **M1 能用** | 三端原生界面的概览、代理、订阅与内核页；订阅导入与解析；测速；桌面系统代理；Android VPN；内核下载与切换；实时流量；日志 | 三端日常可用 |
+| **M2 好用** | 桌面 TUN 与助手服务；规则页与命中测试；连接页；覆写；DNS；分应用代理；撤销；原生配置直通 | 发布 v0.1 |
+| **M3 精致** | 托盘与全局快捷键、开机自启、备份同步、多语言、磁贴与小组件、动效打磨 | 发布 v0.2 |
 
 ## 8. 许可证
 
-mihomo 与 sing-box 是 GPL-3.0（sing-box 另有附加条款），Xray 是 MPL-2.0。内核编译进 anycore 适配器后，分发的程序需要遵守 GPL-3.0。建议整个仓库采用 **GPL-3.0-or-later**（待定，本 PR 未添加 LICENSE 文件）。
+仓库采用 **GPL-3.0-or-later**（见根目录 `LICENSE`）。mihomo 与 sing-box 是 GPL-3.0（sing-box 另有附加条款），Xray 是 MPL-2.0，与之兼容。内核按需下载并不改变这一点：我们分发的 anycore 适配器同样以 GPL-3.0 发布并附源码链接。
 
 ## 9. 待定事项
 
-1. **界面方案**：Flutter 一套代码（推荐），还是三端各写原生界面（工作量约三倍）。
-2. **Zig 共用层**：按 3.2 的边界采用（推荐），锁定 0.17.1。
-3. **许可证**：GPL-3.0-or-later（推荐）。
-4. **Android 安装包**：三个内核全部内置（arm64 压缩后约 50 MB），还是默认只带一个、其他首次切换时下载。
-5. **macOS / iOS**：架构已预留（Zig 与 Flutter 都支持），是否进入规划。
+1. **设计稿**：三端的方向是否认可，哪些页面要改。
+2. **Linux 界面语言**：Rust（推荐，gtk4-rs 最成熟），还是用 Zig 直接调 GTK 的 C API（同一门语言，但要手写 GObject 子类，代码更啰嗦）。
+3. **首次启动默认内核**：mihomo（推荐，订阅格式最通用）。
+4. **macOS / iOS**：Zig 共用层与内核都已能编译，界面可以用 SwiftUI 再加一端，是否进入规划。
