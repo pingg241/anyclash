@@ -1,0 +1,16 @@
+# Zig
+native/.zig-cache/
+native/zig-out/
+
+# Go 构建产物
+/dist/
+kernels/*/anycore-*
+
+# Flutter 由 app/.gitignore 管理
+
+# 编辑器与系统
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

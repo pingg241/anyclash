@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: 0.17.1
+  FLUTTER_VERSION: 3.50.2
+
+jobs:
+  native:
+    name: Zig 共用层
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: 单元测试
+        working-directory: native
+        run: zig build test --summary all
+      - name: 构建（Linux）
+        working-directory: native
+        run: zig build -Drelease
+      - name: 交叉编译（Windows、Android arm64）
+        working-directory: native
+        run: |
+          zig build -Drelease -Dtarget=x86_64-windows-gnu --prefix out/windows
+          zig build -Drelease -Dtarget=aarch64-linux-android --prefix out/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-linux
+          path: native/zig-out/
+
+  kernels:
+    name: 内核适配器
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux/amd64, windows/amd64, android/arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: kernels/xray/go.mod
+          cache-dependency-path: kernels/*/go.sum
+      - name: go vet
+        if: matrix.target == 'linux/amd64'
+        run: for d in bridge mihomo singbox xray; do (cd kernels/$d && go vet ./...); done
+      - name: 构建
+        run: |
+          IFS=/ read -r goos goarch <<<"${{ matrix.target }}"
+          scripts/build-kernels.sh "$goos" "$goarch" dist
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'linux/amd64'
+        with:
+          name: kernels-linux
+          path: dist/
+
+  config-check:
+    name: 配置编译 × 真实内核校验
+    needs: [native, kernels]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-linux
+          path: native/zig-out
+      - uses: actions/download-artifact@v4
+        with:
+          name: kernels-linux
+          path: dist
+      - run: chmod +x native/zig-out/bin/* dist/*
+      - run: scripts/check-configs.sh native/zig-out/bin/anyclash dist
+
+  app:
+    name: 界面（${{ matrix.name }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, build: linux }
+          - { name: Windows, os: windows-latest, build: windows }
+          - { name: Android, os: ubuntu-latest, build: apk --debug }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - name: 构建共用层（随界面打包）
+        if: matrix.build != 'apk --debug'
+        working-directory: native
+        run: zig build -Drelease
+      - name: Linux 依赖
+        if: matrix.build == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev
+      - uses: actions/setup-java@v4
+        if: matrix.build == 'apk --debug'
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: 分析与测试
+        if: matrix.build == 'linux'
+        working-directory: app
+        run: |
+          flutter analyze
+          flutter test
+      - name: 构建
+        working-directory: app
+        run: flutter build ${{ matrix.build }}
