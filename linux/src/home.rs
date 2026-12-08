@@ -428,9 +428,7 @@ fn now(nav: &Nav) -> gtk::Box {
         shares.push(("其他".into(), rest));
     }
     let hue = |i: usize, name: &str| {
-        if name == "直连" {
-            4
-        } else if name == "其他" {
+        if name == "直连" || name == "其他" {
             4
         } else {
             [0, 1, 2][i.min(2)]

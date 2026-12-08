@@ -68,7 +68,7 @@ fn nodes() -> Vec<Node> {
             };
             let protocol = if suffix == " IPLC" { "Shadowsocks" } else { PROTOCOLS[(h / 7) as usize % 5] };
             let mut n = node(&format!("{name} {i:02}{suffix}"), code, protocol, ratio, delay);
-            n.udp = protocol != "Trojan" || h % 3 != 0;
+            n.udp = protocol != "Trojan" || !h.is_multiple_of(3);
             out.push(n);
         }
     }
