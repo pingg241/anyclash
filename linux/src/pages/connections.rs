@@ -70,6 +70,10 @@ pub fn build(app: &App) -> adw::ToolbarView {
     table.append_column(&column("上传", false, true, |c| c.up, None));
     table.append_column(&column("时长", false, true, |c| c.age, None));
 
+    // Numbers are right-aligned in their cells, so their headings are too.
+    // ColumnView has no API for a heading's alignment; set it once it exists.
+    table.connect_map(|t| align_headings(t.upcast_ref(), &["下载", "上传", "时长"]));
+
     let scroller = gtk::ScrolledWindow::builder().child(&table).vexpand(true).build();
     let (view, header, title) = ui::page("连接", &format!("{count} 个活动连接"), &scroller);
     app.watch(move |s| {
@@ -85,4 +89,18 @@ pub fn build(app: &App) -> adw::ToolbarView {
     header.pack_end(&pause);
     header.pack_end(&search);
     view
+}
+
+fn align_headings(w: &gtk::Widget, titles: &[&str]) {
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(l) = c.downcast_ref::<gtk::Label>() {
+            if titles.contains(&l.text().as_str()) {
+                l.set_xalign(1.0);
+                l.set_hexpand(true);
+            }
+        }
+        align_headings(&c, titles);
+        child = c.next_sibling();
+    }
 }

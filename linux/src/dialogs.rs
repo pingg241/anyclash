@@ -106,6 +106,7 @@ pub fn rule_editor(app: &App, index: Option<usize>) {
             cond: Cond::Suffix(String::new()),
             target: "节点选择".into(),
             note: None,
+            hits: 0,
         });
         let mut t: Vec<String> = s.groups.iter().map(|g| g.name.clone()).collect();
         t.push("直连".into());
@@ -243,7 +244,8 @@ pub fn rule_editor(app: &App, index: Option<usize>) {
             t => t,
         };
         let n = note.text().trim().to_owned();
-        let new = Rule { cond, target: t, note: (!n.is_empty()).then_some(n) };
+        let hits = index.map(|i| a.read(|s| s.rules[i].hits)).unwrap_or(0);
+        let new = Rule { cond, target: t, note: (!n.is_empty()).then_some(n), hits };
         a.update(|s| {
             match index {
                 Some(i) => s.rules[i] = new,

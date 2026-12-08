@@ -20,36 +20,67 @@ const LINES: &[(&str, &str, &str)] = &[
     ("09:40:12", "DBG", "DNS 缓存命中 www.bilibili.com → 国内 › 直连"),
 ];
 
+fn rank(level: &str) -> u32 {
+    match level {
+        "DBG" => 0,
+        "INF" => 1,
+        "WRN" => 2,
+        _ => 3,
+    }
+}
+
 pub fn build(_app: &App) -> adw::ToolbarView {
     let list = gtk::ListBox::new();
-    list.add_css_class("boxed-list");
+    list.add_css_class("plain");
+    list.add_css_class("log");
     list.set_selection_mode(gtk::SelectionMode::None);
     for (time, level, text) in LINES {
-        let lv = label(level, &["log-level"]);
-        lv.add_css_class(match *level {
-            "ERR" => "error",
-            "WRN" => "warning",
-            "DBG" => "dim-label",
-            _ => "accent",
-        });
-        let t = label(time, &["log-line", "dim-label"]);
-        let msg = label(text, &["log-line"]);
+        // Only levels that ask for attention are spelled out; an ordinary
+        // line needs no badge, which keeps the warnings easy to spot.
+        let (word, class) = match *level {
+            "ERR" => ("错误", "error"),
+            "WRN" => ("警告", "warning"),
+            "DBG" => ("调试", "faint"),
+            _ => ("", ""),
+        };
+        let lv = label(word, &["log-level"]);
+        if !class.is_empty() {
+            lv.add_css_class(class);
+        }
+        let t = label(time, &["log-time"]);
+        let msg = label(text, &["log-text"]);
+        if *level == "DBG" {
+            msg.add_css_class("quiet");
+        }
         msg.set_wrap(true);
         msg.set_hexpand(true);
         msg.set_selectable(true);
-        let line = hbox(14);
-        line.set_margin_top(8);
-        line.set_margin_bottom(8);
-        line.set_margin_start(12);
-        line.set_margin_end(12);
+        for l in [&t, &lv, &msg] {
+            l.set_valign(gtk::Align::BaselineFill);
+        }
+        let line = hbox(16);
         line.append(&t);
         line.append(&lv);
         line.append(&msg);
-        list.append(&line);
+        let row = gtk::ListBoxRow::builder().child(&line).activatable(false).build();
+        row.set_widget_name(level);
+        list.append(&row);
     }
-    let (view, header, _) = ui::page("日志", "实时 · 信息及以上", &ui::clamp(&list, 980));
+    let (view, header, title) = ui::page("日志", "实时 · 信息及以上", &ui::clamp(&list, 900));
     let levels = gtk::DropDown::from_strings(&["全部级别", "信息及以上", "警告及以上", "只看错误"]);
     levels.set_selected(1);
+    let names = ["全部级别", "信息及以上", "警告及以上", "只看错误"];
+    let filter = move |d: &gtk::DropDown| {
+        let min = d.selected();
+        let mut i = 0;
+        while let Some(row) = list.row_at_index(i) {
+            row.set_visible(rank(&row.widget_name()) >= min);
+            i += 1;
+        }
+        title.set_subtitle(&format!("实时 · {}", names[min as usize]));
+    };
+    filter(&levels);
+    levels.connect_selected_notify(filter);
     header.pack_end(&levels);
     let pause =
         gtk::ToggleButton::builder().icon_name("media-playback-pause-symbolic").tooltip_text("暂停滚动").build();

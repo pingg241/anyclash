@@ -1,5 +1,6 @@
-//! A proxy group: every member, by region, fastest first within a region.
-//! One click switches; the check mark and the sidebar follow at once.
+//! A proxy group. The node in use sits on top with its recent latency;
+//! below, every member in a table: aligned columns, region headings,
+//! latency as both a bar (to scan) and a number (to compare).
 
 use std::rc::Rc;
 
@@ -7,8 +8,9 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::app::App;
-use crate::model::{GroupKind, Node};
-use crate::ui::{self, label, vbox};
+use crate::model::{GroupKind, Node, State};
+use crate::ui::{self, hbox, label, vbox};
+use crate::{widgets, window};
 
 fn region_name(code: &str) -> &str {
     match code {
@@ -19,60 +21,97 @@ fn region_name(code: &str) -> &str {
         "US" => "美国",
         "GB" => "英国",
         "DE" => "德国",
-        "" => "直连",
+        "" => "其他",
         c => c,
     }
 }
 
-struct Section {
-    group: adw::PreferencesGroup,
-    rows: Vec<(adw::ActionRow, String)>,
+/// A plausible measurement history ending at the current value.
+fn history(delay: Option<u32>, seed: usize) -> Vec<f64> {
+    let Some(d) = delay else { return vec![] };
+    (0..14)
+        .map(|i| {
+            let wobble = ((i * 7 + seed * 3) % 11) as f64 / 10.0 - 0.5;
+            if i == 13 {
+                d as f64
+            } else {
+                (d as f64 * (1.0 + wobble * 0.35)).max(5.0)
+            }
+        })
+        .collect()
+}
+
+struct Row {
+    row: gtk::ListBoxRow,
+    name: String,
+    region: String,
 }
 
 pub fn build(app: &App, name: &str) -> adw::ToolbarView {
-    let (kind, nodes) =
+    let (kind, mut nodes) =
         app.read(|s| s.group(name).map(|g| (g.kind, g.nodes.clone()))).unwrap_or((GroupKind::Select, vec![]));
-    let body = vbox(28);
-
-    if kind != GroupKind::Select {
-        let text = match kind {
-            GroupKind::UrlTest => "每 5 分钟测一次延迟，自动使用最快的节点。快慢相差不到 50 ms 时不切换，避免来回跳。",
-            _ => "按顺序使用第一个可用的节点，它出问题时自动换下一个。",
-        };
-        let note = label(text, &["dim-label"]);
-        note.set_wrap(true);
-        body.append(&note);
-    }
-
-    let mut sections: Vec<Section> = Vec::new();
-    let groups: Vec<&Node> = nodes.iter().filter(|n| n.group).collect();
-    if !groups.is_empty() {
-        sections.push(section(app, name, kind, "策略组", None, &groups));
-    }
-    let mut regions: Vec<&str> = Vec::new();
+    // Groups first, then by region in first-seen order, fastest first within.
+    let mut order: Vec<&'static str> = Vec::new();
     for n in nodes.iter().filter(|n| !n.group) {
-        if !regions.contains(&n.region) {
-            regions.push(n.region);
+        if !order.contains(&n.region) {
+            order.push(n.region);
         }
     }
-    for region in regions {
-        let mut members: Vec<&Node> = nodes.iter().filter(|n| !n.group && n.region == region).collect();
-        members.sort_by_key(|n| n.delay.unwrap_or(u32::MAX));
-        let best = members.first().and_then(|n| n.delay);
-        let summary = match best {
-            Some(ms) if members.len() > 1 => format!("{} 个 · 最快 {ms} ms", members.len()),
-            _ => format!("{} 个", members.len()),
+    nodes.sort_by_key(|n| {
+        let r = if n.group { 0 } else { 1 + order.iter().position(|r| *r == n.region).unwrap_or(99) };
+        (r, n.delay.unwrap_or(u32::MAX))
+    });
+
+    let body = vbox(28);
+    body.append(&now_block(app, name, kind));
+
+    let list = gtk::ListBox::new();
+    list.add_css_class("plain");
+    list.set_selection_mode(gtk::SelectionMode::None);
+    let mut rows: Vec<Row> = Vec::new();
+    for n in &nodes {
+        let row = node_row(app, name, n, kind);
+        list.append(&row);
+        rows.push(Row {
+            row, name: n.name.clone(), region: if n.group { "策略组".into() } else { n.region.into() }
+        });
+    }
+    let rows = Rc::new(rows);
+
+    // Region headings, drawn only where the region changes.
+    let r = rows.clone();
+    list.set_header_func(move |row, before| {
+        let Some(me) = r.iter().find(|x| &x.row == row) else { return };
+        let prev = before.and_then(|b| r.iter().find(|x| &x.row == b));
+        if prev.map(|p| p.region == me.region).unwrap_or(false) {
+            row.set_header(gtk::Widget::NONE);
+            return;
+        }
+        let count = r.iter().filter(|x| x.region == me.region).count();
+        let title = match me.region.as_str() {
+            "策略组" => "策略组".to_owned(),
+            code => format!("{}  {}", region_name(code), count),
         };
-        sections.push(section(app, name, kind, region_name(region), Some(&summary), &members));
-    }
-    for s in &sections {
-        body.append(&s.group);
-    }
+        row.set_header(Some(&label(&title, &["region-head"])));
+    });
+
+    let (g, n) = (name.to_owned(), app.clone());
+    list.connect_row_activated(move |_, row| {
+        if kind != GroupKind::Select {
+            return;
+        }
+        let node = row.widget_name().to_string();
+        n.update(|s| {
+            if let Some(grp) = s.groups.iter_mut().find(|x| x.name == g) {
+                grp.now = node.clone();
+            }
+        });
+    });
+    body.append(&list);
 
     let count = nodes.len();
-    let (view, header, _) = ui::page(name, &format!("{} · {count} 个", kind.label()), &ui::clamp(&body, 760));
+    let (view, header, _) = ui::page(name, &format!("{} · {count} 个", kind.label()), &ui::clamp(&body, 820));
 
-    // Search, for groups with dozens of members.
     let search = gtk::SearchEntry::builder().placeholder_text("搜索节点").build();
     let bar = gtk::SearchBar::builder().child(&adw::Clamp::builder().maximum_size(400).child(&search).build()).build();
     bar.connect_entry(&search);
@@ -82,90 +121,159 @@ pub fn build(app: &App, name: &str) -> adw::ToolbarView {
     toggle.bind_property("active", &bar, "search-mode-enabled").bidirectional().build();
     header.pack_end(&toggle);
 
-    let sections = Rc::new(sections);
-    let s = sections.clone();
+    let (r, l) = (rows.clone(), list.clone());
     search.connect_search_changed(move |e| {
         let q = e.text().to_lowercase();
-        for sec in s.iter() {
-            let mut any = false;
-            for (row, n) in &sec.rows {
-                let show = q.is_empty() || n.to_lowercase().contains(&q);
-                row.set_visible(show);
-                any |= show;
-            }
-            sec.group.set_visible(any);
+        for x in r.iter() {
+            x.row.set_visible(q.is_empty() || x.name.to_lowercase().contains(&q));
         }
+        l.invalidate_headers();
     });
 
     header.pack_end(&test_button(app, name));
     view
 }
 
-fn section(app: &App, group: &str, kind: GroupKind, title: &str, summary: Option<&str>, nodes: &[&Node]) -> Section {
-    let g = ui::group(title, None);
-    if let Some(s) = summary {
-        let l = label(s, &["dim-label", "caption"]);
-        l.set_valign(gtk::Align::End);
-        g.set_header_suffix(Some(&l));
-    }
-    let mut rows = Vec::new();
-    for n in nodes {
-        let row =
-            adw::ActionRow::builder().title(ui::node_title(&n.name)).activatable(kind == GroupKind::Select).build();
+/// What this group uses now, large, with how its latency has behaved.
+fn now_block(app: &App, group: &str, kind: GroupKind) -> gtk::Box {
+    let caption = label(
+        match kind {
+            GroupKind::Select => "正在使用",
+            GroupKind::UrlTest => "自动选中 · 每 5 分钟测一次，相差不到 50 ms 不切换",
+            GroupKind::Fallback => "正在使用 · 按顺序用第一个可用的",
+        },
+        &["smallcaps"],
+    );
+    let name = label("", &["now-name"]);
+    let meta = label("", &["now-meta"]);
+    let text = vbox(4);
+    text.set_hexpand(true);
+    text.append(&caption);
+    text.append(&name);
+    text.append(&meta);
 
-        let mark = gtk::Image::from_icon_name("object-select-symbolic");
-        mark.add_css_class("pick-mark");
-        row.add_prefix(&mark);
+    let spark_holder = vbox(4);
+    spark_holder.set_valign(gtk::Align::End);
+    let spark_caption = label("最近 14 次测速", &["faint", "small"]);
+    spark_caption.set_xalign(1.0);
 
-        let delay = ui::delay_label(n.delay);
-        row.add_suffix(&delay);
+    let b = hbox(24);
+    b.append(&text);
+    b.append(&spark_holder);
 
-        let (g_name, n_name) = (group.to_owned(), n.name.clone());
-        let (r, m) = (row.clone(), mark.clone());
-        let is_group = n.group;
-        let static_sub = subtitle(n);
-        app.watch(move |s| {
-            let now = s.group(&g_name).map(|g| g.now == n_name).unwrap_or(false);
-            m.set_opacity(if now { 1.0 } else { 0.0 });
-            if is_group {
-                r.set_subtitle(&format!("现在用 {}", crate::window::pick_text(s, &n_name)));
-                ui::set_delay(&delay, s.resolve(&n_name).and_then(|x| x.delay));
-            } else {
-                r.set_subtitle(&static_sub);
-                let d = s.group(&g_name).and_then(|g| g.nodes.iter().find(|x| x.name == n_name)).and_then(|x| x.delay);
-                ui::set_delay(&delay, d);
-            }
-        });
-
-        if kind == GroupKind::Select {
-            let a = app.clone();
-            let (g_name, n_name) = (group.to_owned(), n.name.clone());
-            row.connect_activated(move |_| {
-                a.update(|s| {
-                    if let Some(g) = s.groups.iter_mut().find(|g| g.name == g_name) {
-                        g.now = n_name.clone();
-                    }
-                });
-            });
+    let g = group.to_owned();
+    let last = std::cell::RefCell::new(String::new());
+    app.watch(move |s: &State| {
+        let Some(grp) = s.group(&g) else { return };
+        let pick = window::pick_text(s, &g);
+        let exit = s.resolve(&g);
+        let key = format!("{pick}{:?}", exit.and_then(|n| n.delay));
+        if *last.borrow() == key {
+            return;
         }
-        g.add(&row);
-        rows.push((row, n.name.clone()));
-    }
-    Section { group: g, rows }
+        *last.borrow_mut() = key;
+        name.set_text(&pick);
+        meta.set_text(&match exit {
+            Some(n) if n.name == "DIRECT" => "不经过代理".to_owned(),
+            Some(n) => {
+                let ms = n.delay.map(|d| format!("{d} ms")).unwrap_or_else(|| "测速超时".into());
+                format!("{} · {ms}", n.protocol)
+            }
+            None => String::new(),
+        });
+        while let Some(c) = spark_holder.first_child() {
+            spark_holder.remove(&c);
+        }
+        if let Some(n) = exit.filter(|n| n.name != "DIRECT") {
+            let seed = grp.nodes.iter().position(|x| x.name == grp.now).unwrap_or(0);
+            spark_holder.append(&widgets::sparkline(history(n.delay, seed)));
+            spark_holder.append(&spark_caption);
+        }
+    });
+    b
 }
 
-fn subtitle(n: &Node) -> String {
+fn node_row(app: &App, group: &str, n: &Node, kind: GroupKind) -> gtk::ListBoxRow {
+    let check = gtk::Image::from_icon_name("object-select-symbolic");
+    check.add_css_class("check");
+    let name = label(ui::node_title(&n.name), &["name"]);
+    name.set_hexpand(true);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+
+    let proto = label(&describe(n), &["proto"]);
+    proto.set_width_chars(16);
+    proto.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let tag = label(if (n.ratio - 1.0).abs() > f32::EPSILON { "2×" } else { "" }, &["tag"]);
+    tag.set_width_chars(3);
+    if (n.ratio - 1.0).abs() > f32::EPSILON {
+        tag.set_text(&format!("{}×", n.ratio));
+        tag.set_tooltip_text(Some("这个节点按倍数计流量"));
+    }
+    let bar = widgets::latency_bar(n.delay);
+    let ms = label("", &["ms"]);
+    ms.set_xalign(1.0);
+
+    let line = hbox(14);
+    line.append(&check);
+    line.append(&name);
+    line.append(&tag);
+    line.append(&proto);
+    line.append(&bar);
+    line.append(&ms);
+    let row = gtk::ListBoxRow::builder().child(&line).activatable(kind == GroupKind::Select).build();
+    row.add_css_class("node");
+    row.set_widget_name(&n.name);
+
+    let (g, me, is_group) = (group.to_owned(), n.name.clone(), n.group);
+    let r = row.clone();
+    let last = std::cell::Cell::new((false, None::<u32>, 0u8));
+    app.watch(move |s| {
+        let current = s.group(&g).map(|x| x.now == me).unwrap_or(false);
+        let delay = if is_group {
+            s.resolve(&me).and_then(|x| x.delay)
+        } else {
+            s.group(&g).and_then(|x| x.nodes.iter().find(|y| y.name == me)).and_then(|y| y.delay)
+        };
+        if last.get() == (current, delay, 1) {
+            return;
+        }
+        last.set((current, delay, 1));
+        check.set_opacity(if current { 1.0 } else { 0.0 });
+        if current {
+            r.add_css_class("current");
+        } else {
+            r.remove_css_class("current");
+        }
+        if is_group {
+            proto.set_text(&format!("用 {}", window::exit_text(s, &me)));
+        }
+        widgets::set_latency(&bar, delay);
+        match delay {
+            Some(d) => {
+                ms.set_text(&format!("{d} ms"));
+                ms.remove_css_class("timeout");
+            }
+            None => {
+                ms.set_text("超时");
+                ms.add_css_class("timeout");
+            }
+        }
+    });
+    row
+}
+
+fn describe(n: &Node) -> String {
     if n.name == "DIRECT" {
         return "不经过代理".into();
     }
-    let mut parts = vec![n.protocol.to_owned()];
+    if n.group {
+        return String::new();
+    }
     if n.udp {
-        parts.push("UDP".into());
+        n.protocol.to_owned()
+    } else {
+        format!("{} · 无 UDP", n.protocol)
     }
-    if (n.ratio - 1.0).abs() > f32::EPSILON {
-        parts.push(format!("{} 倍流量", n.ratio));
-    }
-    parts.join(" · ")
 }
 
 /// Measures every member at once; the button says what it is doing.

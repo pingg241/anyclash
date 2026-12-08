@@ -9,6 +9,7 @@ mod model;
 mod pages;
 mod shot;
 mod ui;
+mod widgets;
 mod window;
 
 use adw::prelude::*;

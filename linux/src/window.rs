@@ -11,7 +11,7 @@ use gtk::{gio, glib};
 use crate::app::{App, Ctx};
 use crate::model::{self, Mode, State};
 use crate::ui::{self, hbox, label, vbox};
-use crate::{chart, dialogs, pages};
+use crate::{chart, dialogs, pages, widgets};
 
 pub fn build(application: &adw::Application) -> (adw::ApplicationWindow, App) {
     let app = Ctx::new(model::demo());
@@ -94,22 +94,19 @@ fn sidebar(app: &App) -> Sidebar {
     let list = gtk::ListBox::new();
     list.add_css_class("navigation-sidebar");
 
-    list.append(&nav_row("overview", "preferences-system-network-symbolic", "概览", None));
+    list.append(&nav_row("overview", "preferences-system-network-symbolic", "概览"));
+    list.append(&nav_row("rules", "view-list-ordered-symbolic", "规则"));
+    list.append(&nav_row("connections", "network-transmit-receive-symbolic", "连接"));
+    list.append(&nav_row("logs", "utilities-terminal-symbolic", "日志"));
+    list.append(&nav_row("profiles", "folder-download-symbolic", "订阅"));
+
+    // Groups carry no icon: they are data, not places, and the eye
+    // should read their current pick, not a pictogram.
     list.append(&section("代理组"));
-    let groups: Vec<(String, &'static str)> = app.read(|s| s.groups.iter().map(|g| (g.name.clone(), g.icon)).collect());
-    for (name, icon) in groups {
-        let pick = label("", &["pick"]);
-        pick.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        let n = name.clone();
-        let p = pick.clone();
-        app.watch(move |s| p.set_text(&pick_text(s, &n)));
-        list.append(&nav_row(&format!("group:{name}"), icon, &name, Some(&pick)));
+    let groups: Vec<String> = app.read(|s| s.groups.iter().map(|g| g.name.clone()).collect());
+    for name in groups {
+        list.append(&group_row(app, &name));
     }
-    list.append(&section("管理"));
-    list.append(&nav_row("rules", "view-list-ordered-symbolic", "规则", None));
-    list.append(&nav_row("connections", "network-transmit-receive-symbolic", "连接", None));
-    list.append(&nav_row("logs", "utilities-terminal-symbolic", "日志", None));
-    list.append(&nav_row("profiles", "folder-download-symbolic", "订阅", None));
 
     let a = app.clone();
     list.connect_row_selected(move |_, row| {
@@ -135,8 +132,7 @@ fn sidebar(app: &App) -> Sidebar {
         .build();
 
     let header = adw::HeaderBar::new();
-    let title = adw::WindowTitle::new("anyclash", &app.read(|s| s.kernel.to_owned()));
-    header.set_title_widget(Some(&title));
+    header.set_title_widget(Some(&adw::WindowTitle::new("anyclash", "")));
     header.pack_end(&menu_button);
 
     let view = adw::ToolbarView::new();
@@ -165,23 +161,51 @@ pub fn pick_text(s: &State, group: &str) -> String {
     }
 }
 
-fn nav_row(tag: &str, icon: &str, title: &str, sub: Option<&gtk::Label>) -> gtk::ListBoxRow {
-    let text = vbox(1);
-    text.set_valign(gtk::Align::Center);
-    text.append(&label(title, &[]));
-    if let Some(s) = sub {
-        text.append(s);
-    }
+/// Just the final node: "香港 03".
+pub fn exit_text(s: &State, group: &str) -> String {
+    s.resolve(group).map(|n| ui::node_title(&n.name).to_owned()).unwrap_or_default()
+}
+
+fn nav_row(tag: &str, icon: &str, title: &str) -> gtk::ListBoxRow {
     let row_box = hbox(12);
     row_box.append(&ui::icon(icon));
-    row_box.append(&text);
+    row_box.append(&label(title, &[]));
     let row = gtk::ListBoxRow::builder().child(&row_box).build();
     row.set_widget_name(tag);
     row
 }
 
+fn group_row(app: &App, name: &str) -> gtk::ListBoxRow {
+    let title = label(name, &[]);
+    title.set_hexpand(true);
+    let pick = label("", &["pick"]);
+    pick.set_ellipsize(gtk::pango::EllipsizeMode::Start);
+    pick.set_xalign(1.0);
+    pick.set_max_width_chars(10);
+    let dot = widgets::dot(None);
+    let row_box = hbox(8);
+    row_box.append(&title);
+    row_box.append(&pick);
+    row_box.append(&dot);
+    let row = gtk::ListBoxRow::builder().child(&row_box).build();
+    row.add_css_class("group-row");
+    row.set_widget_name(&format!("group:{name}"));
+    let n = name.to_owned();
+    let last = std::cell::RefCell::new((String::new(), Some(u32::MAX)));
+    app.watch(move |s| {
+        let now = (exit_text(s, &n), s.resolve(&n).and_then(|x| x.delay));
+        if *last.borrow() == now {
+            return;
+        }
+        pick.set_text(&now.0);
+        widgets::set_dot(&dot, now.1);
+        *last.borrow_mut() = now;
+    });
+    row
+}
+
 fn section(title: &str) -> gtk::ListBoxRow {
-    gtk::ListBoxRow::builder().child(&label(title, &["sidebar-section"])).selectable(false).activatable(false).build()
+    gtk::ListBoxRow::builder().child(&label(title, &["section"])).selectable(false).activatable(false).build()
 }
 
 fn row_for(list: &gtk::ListBox, tag: &str) -> Option<gtk::ListBoxRow> {
@@ -197,38 +221,19 @@ fn row_for(list: &gtk::ListBox, tag: &str) -> Option<gtk::ListBoxRow> {
 
 /// Always within reach, whatever page is open: on/off, mode, speed.
 fn power(app: &App) -> gtk::Box {
-    let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    dot.add_css_class("status-dot");
-    dot.set_valign(gtk::Align::Center);
-    let status = label("", &["heading"]);
+    let state = label("", &["state"]);
     let speed = label("", &["speed"]);
     let switch = gtk::Switch::builder().valign(gtk::Align::Center).tooltip_text("开关代理").build();
-
-    let text = vbox(0);
+    let text = vbox(1);
     text.set_hexpand(true);
-    text.append(&status);
+    text.append(&state);
     text.append(&speed);
     let top = hbox(10);
-    top.append(&dot);
     top.append(&text);
     top.append(&switch);
 
-    let modes = hbox(0);
-    modes.add_css_class("linked");
-    modes.add_css_class("mode");
-    modes.set_homogeneous(true);
-    let mut first: Option<gtk::ToggleButton> = None;
-    for (mode, name, tip) in [
-        (Mode::Rule, "规则", "按规则分流"),
-        (Mode::Global, "全局", "全部走所选节点"),
-        (Mode::Direct, "直连", "全部不走代理"),
-    ] {
-        let b = gtk::ToggleButton::builder().label(name).tooltip_text(tip).build();
-        if let Some(f) = &first {
-            b.set_group(Some(f));
-        } else {
-            first = Some(b.clone());
-        }
+    let (modes, buttons) = widgets::segmented(&["规则", "全局", "直连"]);
+    for (b, mode) in buttons.iter().zip([Mode::Rule, Mode::Global, Mode::Direct]) {
         let a = app.clone();
         b.connect_toggled(move |b| {
             if b.is_active() && a.read(|s| s.mode) != mode {
@@ -237,7 +242,6 @@ fn power(app: &App) -> gtk::Box {
         });
         let w = b.clone();
         app.watch(move |s| w.set_active(s.mode == mode));
-        modes.append(&b);
     }
 
     let a = app.clone();
@@ -247,26 +251,21 @@ fn power(app: &App) -> gtk::Box {
         }
         glib::Propagation::Proceed
     });
-    let (sw, d, st, sp, m) = (switch.clone(), dot.clone(), status.clone(), speed.clone(), modes.clone());
+    let (sw, m) = (switch.clone(), modes.clone());
     app.watch(move |s| {
         sw.set_active(s.on);
-        if s.on {
-            d.remove_css_class("off");
-        } else {
-            d.add_css_class("off");
-        }
-        st.set_text(if s.on { "已连接" } else { "未连接" });
-        sp.set_text(&if s.on {
+        state.set_text(if s.on { "已连接" } else { "未连接" });
+        speed.set_text(&if s.on {
             let (d, du) = chart::rate(s.down);
             let (u, uu) = chart::rate(s.up);
-            format!("↓ {d} {du}   ↑ {u} {uu}")
+            format!("↓ {d} {du}    ↑ {u} {uu}")
         } else {
             "流量不经过 anyclash".to_owned()
         });
         m.set_sensitive(s.on);
     });
 
-    let card = vbox(10);
+    let card = vbox(12);
     card.add_css_class("power");
     card.append(&top);
     card.append(&modes);

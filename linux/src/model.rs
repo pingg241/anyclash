@@ -42,9 +42,10 @@ pub struct Node {
 pub struct Group {
     pub name: String,
     pub kind: GroupKind,
-    pub icon: &'static str,
     pub now: String,
     pub nodes: Vec<Node>,
+    /// Bytes this group carried today (from the core's per-connection stats).
+    pub today: f64,
 }
 
 impl Group {
@@ -89,6 +90,8 @@ pub struct Rule {
     pub target: String,
     /// The user's own words about why the rule exists.
     pub note: Option<String>,
+    /// Times matched today.
+    pub hits: u32,
 }
 
 pub struct RuleSet {
@@ -126,6 +129,7 @@ pub struct State {
     pub down: f64,
     pub up: f64,
     pub tun: bool,
+    pub blocked_today: u32,
     pub system_proxy: bool,
     pub lan: bool,
     pub groups: Vec<Group>,
@@ -232,72 +236,67 @@ pub fn demo() -> State {
 
     let groups = vec![
         Group {
-            name: "节点选择".into(),
-            kind: GroupKind::Select,
-            icon: "network-workgroup-symbolic",
-            now: "香港 03".into(),
-            nodes: main,
+            name: "节点选择".into(), kind: GroupKind::Select, now: "香港 03".into(), nodes: main, today: 0.42e9
         },
         Group {
             name: "自动选择".into(),
             kind: GroupKind::UrlTest,
-            icon: "power-profile-performance-symbolic",
             now: "香港 04 IPLC".into(),
             nodes: all.clone(),
+            today: 0.0,
         },
         Group {
             name: "故障转移".into(),
             kind: GroupKind::Fallback,
-            icon: "emblem-synchronizing-symbolic",
             now: "香港 01".into(),
             nodes: pick(&["香港 01", "日本 01", "新加坡 01"]),
+            today: 0.0,
         },
         Group {
             name: "AI 服务".into(),
             kind: GroupKind::Select,
-            icon: "emoji-objects-symbolic",
             now: "美国 02".into(),
             nodes: {
                 let mut v = vec![member("节点选择")];
                 v.extend(pick(&["美国", "日本", "新加坡", "台湾"]));
                 v
             },
+            today: 0.31e9,
         },
         Group {
             name: "流媒体".into(),
             kind: GroupKind::Select,
-            icon: "video-x-generic-symbolic",
             now: "新加坡 01".into(),
             nodes: {
                 let mut v = vec![member("节点选择")];
                 v.extend(pick(&["香港", "台湾", "新加坡", "日本"]));
                 v
             },
+            today: 1.92e9,
         },
         Group {
             name: "电报".into(),
             kind: GroupKind::Select,
-            icon: "chat-message-new-symbolic",
             now: "节点选择".into(),
             nodes: {
                 let mut v = vec![member("节点选择")];
                 v.extend(pick(&["新加坡", "香港"]));
                 v
             },
+            today: 0.06e9,
         },
-        Group {
-            name: "国内".into(),
-            kind: GroupKind::Select,
-            icon: "user-home-symbolic",
-            now: "DIRECT".into(),
-            nodes: direct,
-        },
+        Group { name: "国内".into(), kind: GroupKind::Select, now: "DIRECT".into(), nodes: direct, today: 0.71e9 },
     ];
 
-    let r =
-        |cond: Cond, target: &str, note: Option<&str>| Rule { cond, target: target.into(), note: note.map(Into::into) };
+    let r = |cond: Cond, target: &str, note: Option<&str>| Rule {
+        cond,
+        target: target.into(),
+        note: note.map(Into::into),
+        hits: 0,
+    };
     let set = |name: &str, n| Cond::RuleSet(name.into(), n);
-    let rules = vec![
+    let hits = [1_284, 903, 212, 96, 14, 0, 388, 57, 41, 9, 73, 120, 2_210, 345, 18, 640];
+    let mut rules = vec![
         r(set("geosite:category-ads-all", 64_210), "REJECT", Some("去广告")),
         r(
             Cond::All(vec![Cond::Network("UDP".into()), Cond::Port("443".into())]),
@@ -319,6 +318,10 @@ pub fn demo() -> State {
         r(Cond::IpCidr("192.168.0.0/16".into()), "DIRECT", Some("局域网")),
         r(Cond::Final, "节点选择", None),
     ];
+
+    for (r, h) in rules.iter_mut().zip(hits) {
+        r.hits = h;
+    }
 
     let rule_sets = vec![
         RuleSet { name: "geosite:cn", behavior: "域名 · MRS 二进制", count: 112_384, updated: "2 小时前" },
@@ -343,7 +346,7 @@ pub fn demo() -> State {
             name: "备用 · 按量",
             used_gb: 31.4,
             total_gb: 100.0,
-            expires: "不过期",
+            expires: "",
             updated: "昨天",
             nodes: 12,
             active: false,
@@ -394,6 +397,7 @@ pub fn demo() -> State {
         down: 0.0,
         up: 0.0,
         tun: false,
+        blocked_today: 1_284,
         system_proxy: true,
         lan: false,
         groups,

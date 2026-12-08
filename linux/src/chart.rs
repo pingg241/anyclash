@@ -13,18 +13,23 @@ const SAMPLES: usize = 90;
 /// Bytes per second, (down, up).
 pub type Samples = Rc<RefCell<VecDeque<(f64, f64)>>>;
 
-/// Demo traffic: a few overlapping waves, so the curve has the texture of
-/// real browsing (bursts on a steady stream) without random jitter.
+/// Repeatable noise in 0..1 for a given second.
+fn grain(t: f64) -> f64 {
+    ((t * 12.9898).sin() * 43_758.545).fract().abs()
+}
+
+/// Demo traffic: bursts on a steady stream with some per-second grain, so
+/// the curve has the texture of real browsing and repeats between runs.
 fn wave(t: f64) -> (f64, f64) {
     let burst = ((t * 0.21).sin() * 0.5 + 0.5).powi(3);
-    let down = 1.6e6 + 1.1e6 * (t * 0.07).sin() + 3.2e6 * burst + 0.25e6 * (t * 0.31).sin();
-    let up = 0.22e6 + 0.12e6 * (t * 0.13 + 1.0).sin() + 0.25e6 * burst;
+    let down = 1.6e6 + 1.1e6 * (t * 0.07).sin() + 3.2e6 * burst + 0.9e6 * grain(t).powi(2);
+    let up = 0.22e6 + 0.12e6 * (t * 0.13 + 1.0).sin() + 0.25e6 * burst + 0.1e6 * grain(t + 0.5).powi(2);
     (down.max(0.0), up.max(0.0))
 }
 
 pub fn build(on_tick: impl Fn(f64, f64) + 'static) -> gtk::DrawingArea {
     let samples: Samples = Rc::new(RefCell::new((0..SAMPLES).map(|i| wave(i as f64)).collect()));
-    let area = gtk::DrawingArea::builder().content_height(112).hexpand(true).build();
+    let area = gtk::DrawingArea::builder().content_height(150).hexpand(true).build();
 
     let s = samples.clone();
     area.set_draw_func(move |area, cr, w, h| draw(area, cr, w as f64, h as f64, &s.borrow()));
@@ -56,16 +61,20 @@ fn draw(area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, h: f64, s: &V
     let top = 6.0;
     let bottom = h - 1.0;
     let max = s.iter().map(|p| p.0).fold(1.0, f64::max) * 1.12;
-    let x = |i: usize| w * i as f64 / (s.len() - 1) as f64;
+    let x = |i: usize| (w - 4.0) * i as f64 / (s.len() - 1) as f64; // room for the end dot
     let y = |v: f64| bottom - (bottom - top) * v / max;
 
     let trace = |values: &mut dyn Iterator<Item = f64>| {
         let pts: Vec<(f64, f64)> = values.enumerate().map(|(i, v)| (x(i), y(v))).collect();
         cr.move_to(pts[0].0, pts[0].1);
-        for pair in pts.windows(2) {
-            let ((x0, y0), (x1, y1)) = (pair[0], pair[1]);
-            let mid = (x1 - x0) / 2.0;
-            cr.curve_to(x0 + mid, y0, x1 - mid, y1, x1, y1);
+        // Catmull-Rom through the samples: smooth without flattening each
+        // sample into a step, and never overshooting far between neighbours.
+        let at = |i: isize| pts[i.clamp(0, pts.len() as isize - 1) as usize];
+        for i in 0..pts.len() as isize - 1 {
+            let (p0, p1, p2, p3) = (at(i - 1), at(i), at(i + 1), at(i + 2));
+            let c1 = (p1.0 + (p2.0 - p0.0) / 6.0, p1.1 + (p2.1 - p0.1) / 6.0);
+            let c2 = (p2.0 - (p3.0 - p1.0) / 6.0, p2.1 - (p3.1 - p1.1) / 6.0);
+            cr.curve_to(c1.0, c1.1, c2.0, c2.1, p2.0, p2.1);
         }
         *pts.last().unwrap()
     };
@@ -101,7 +110,7 @@ fn draw(area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, h: f64, s: &V
     let _ = cr.stroke();
 
     // "Now" marker.
-    cr.arc(end.0 - 3.5, end.1, 3.5, 0.0, std::f64::consts::TAU);
+    cr.arc(end.0, end.1, 3.5, 0.0, std::f64::consts::TAU);
     cr.set_source_rgb(accent.0, accent.1, accent.2);
     let _ = cr.fill();
 }

@@ -38,51 +38,6 @@ pub fn hbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Horizontal, spacing)
 }
 
-/// Latency in the colour that tells you whether to care.
-pub fn delay_label(delay: Option<u32>) -> gtk::Label {
-    let l = gtk::Label::new(None);
-    l.add_css_class("delay");
-    l.set_valign(gtk::Align::Center);
-    set_delay(&l, delay);
-    l
-}
-
-pub fn set_delay(l: &gtk::Label, delay: Option<u32>) {
-    for c in ["success", "warning", "error", "none"] {
-        l.remove_css_class(c);
-    }
-    match delay {
-        Some(ms) => {
-            l.set_text(&format!("{ms} ms"));
-            l.add_css_class(match ms {
-                0..=120 => "success",
-                121..=300 => "warning",
-                _ => "error",
-            });
-        }
-        None => {
-            l.set_text("超时");
-            l.add_css_class("none");
-        }
-    }
-}
-
-/// Where a rule sends traffic, coloured by kind of destination.
-pub fn target_pill(target: &str) -> gtk::Label {
-    let (text, class) = match target {
-        "DIRECT" => ("直连", Some("direct")),
-        "REJECT" => ("拦截", Some("reject")),
-        t => (t, None),
-    };
-    let l = gtk::Label::new(Some(text));
-    l.add_css_class("target");
-    if let Some(c) = class {
-        l.add_css_class(c);
-    }
-    l.set_valign(gtk::Align::Center);
-    l
-}
-
 pub fn node_title(name: &str) -> &str {
     match name {
         "DIRECT" => "直连",

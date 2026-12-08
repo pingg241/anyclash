@@ -38,7 +38,7 @@ pub fn maybe_capture(window: &adw::ApplicationWindow, app: &App) {
         app.go(&page);
     }
     if let Ok(text) = std::env::var("ANYCLASH_TEST") {
-        if let Some(e) = find(window.upcast_ref(), "rule-test").and_downcast::<adw::EntryRow>() {
+        if let Some(e) = find(window.upcast_ref(), "rule-test").and_downcast::<gtk::Editable>() {
             e.set_text(&text);
         }
     }
