@@ -58,7 +58,7 @@ pub fn build(application: &adw::Application) -> (adw::ApplicationWindow, App) {
     (window, app)
 }
 
-fn install_actions(app: &App, window: &adw::ApplicationWindow) {
+pub fn install_actions(app: &App, window: &adw::ApplicationWindow) {
     let add = |name: &str, f: Box<dyn Fn(&App)>| {
         let action = gio::SimpleAction::new(name, None);
         let app = app.clone();

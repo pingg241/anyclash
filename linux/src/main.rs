@@ -4,12 +4,12 @@
 
 mod app;
 mod chart;
-mod concept;
 mod dialogs;
-mod flow;
+mod home;
 mod model;
 mod pages;
 mod shot;
+mod sub;
 mod ui;
 mod widgets;
 mod window;
@@ -22,10 +22,10 @@ fn main() -> gtk::glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
     application.connect_startup(|_| ui::load_css());
     application.connect_activate(|application| {
-        // ANYCLASH_CONCEPT=map|tray opens the restructured design.
+        // ANYCLASH_CONCEPT=home|tray opens the phone-first structure.
         let (window, app) = match std::env::var("ANYCLASH_CONCEPT").as_deref() {
-            Ok("tray") => concept::tray(application),
-            Ok(_) => concept::build(application),
+            Ok("tray") => home::tray(application),
+            Ok(_) => home::build(application),
             Err(_) => window::build(application),
         };
         window.present();

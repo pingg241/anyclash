@@ -115,37 +115,69 @@ list.plain.log > row { padding: 7px 8px; border-bottom: none; }
 list.plain > row.profile { padding: 10px 8px; }
 .profile-name { font-size: 14px; font-weight: 600; }
 
-/* ── Concept: one window around the flow map ─────────────── */
-.header-state { font-weight: 700; }
-entry.omni, .omni { min-height: 34px; border-radius: 9px; }
-.omni-results { padding: 6px; border-radius: 14px; background: @popover_bg_color;
-                box-shadow: 0 1px 3px alpha(black, 0.12), 0 8px 28px alpha(black, 0.16), 0 0 0 1px alpha(black, 0.05); }
-.omni-head { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; opacity: 0.45; margin: 10px 10px 4px 10px; }
-button.omni-row { padding: 7px 10px; border-radius: 8px; }
-.omni-title { font-size: 14px; font-weight: 500; }
-.omni-act { font-size: 12.5px; color: @accent_color; font-weight: 600; }
-.omni-empty { margin: 14px; }
-.statusbar { padding: 6px 18px 8px 18px; border-top: 1px solid alpha(currentColor, 0.08); }
-.status-rates { font-size: 12.5px; font-feature-settings: "tnum"; font-weight: 600; margin-right: 14px; }
-.status-text { font-size: 12.5px; opacity: 0.55; font-feature-settings: "tnum"; }
-button.status-item { font-size: 12.5px; font-weight: 500; min-height: 26px; padding: 0 9px; opacity: 0.75; }
-.inspector { background: @view_bg_color; border-left: 1px solid alpha(currentColor, 0.08); }
-.inspector-body { padding: 22px 22px 28px 22px; }
-.insp-title { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
-.insp-section { font-size: 13px; font-weight: 700; }
-button.insp-action { padding: 6px 8px; }
-button.insp-action label, button.status-item label, button.status-item { font-weight: 500; }
-list.plain > row.insp-row { padding: 7px 4px; }
+/* ── Home: phone first, one column ──────────────────────── */
+.home { padding: 6px 16px 32px 16px; }
+.power-state { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
+.power-meta { font-size: 13px; opacity: 0.6; font-feature-settings: "tnum"; }
+.home .modes { margin-top: 14px; }
+.home .modes button { min-height: 30px; }
+entry.omni, .omni { min-height: 38px; border-radius: 10px; margin-top: 12px; }
+
+.sec { margin: 26px 2px 4px 2px; min-height: 28px; }
+.sec-title { font-size: 15px; font-weight: 700; }
+button.sec-more, button.sec-more label { font-size: 13px; font-weight: 500; color: @accent_color; padding: 0 6px; min-height: 26px; }
+
+list.plain > row.hrow { padding: 0 8px; min-height: 46px; }
+list.plain > row.hrow.two { padding: 7px 8px; }
+row.hrow .name, row.node .name { font-size: 14.5px; font-weight: 500; }
+row.hrow .pick { font-size: 13.5px; opacity: 0.6; }
+.sub { font-size: 12.5px; opacity: 0.58; }
+.ms { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; }
+.ms.fast { color: @success_color; }
+.ms.mid { color: @warning_color; }
+.ms.slow { color: @error_color; }
+.ms.timeout { opacity: 0.35; font-weight: 500; }
+.rate-small { font-size: 13px; font-feature-settings: "tnum"; opacity: 0.75; }
+.share { margin: 6px 8px 0 8px; }
+.legend { margin: 6px 4px 6px 4px; opacity: 0.75; }
+.foot { font-size: 12.5px; opacity: 0.5; margin: 10px 8px 0 8px; }
+
+/* The open view in the column. */
+list.plain > row.here { background: alpha(@accent_bg_color, 0.12); border-radius: 8px; border-bottom-color: transparent; }
+
+.narrow list.plain > row.here { background: none; border-bottom: 1px solid alpha(currentColor, 0.07); border-radius: 0; }
+row.node .pick { font-size: 13.5px; opacity: 0.6; }
+
+/* ── Detail pages ────────────────────────────────────────── */
+.detail { padding: 14px 16px 36px 16px; }
+.now { margin: 4px 4px 14px 4px; }
+.now .now-name { font-size: 26px; }
+.lead { margin: 0 4px 4px 4px; }
+entry.find { min-height: 36px; border-radius: 10px; }
+.chip-strip { margin: 10px 0 2px 0; }
+.chips button { border-radius: 99px; min-height: 30px; padding: 0 12px; font-size: 13px; font-weight: 500;
+                background: alpha(currentColor, 0.07); box-shadow: none; }
+.chips button label { font-weight: 500; }
+.chips button:checked { background: @accent_bg_color; color: @accent_fg_color; }
+list.plain > row.head { padding: 18px 8px 4px 8px; border-bottom: none; min-height: 0; }
+list.plain > row.head:hover { background: none; }
+.ghead { font-size: 12.5px; font-weight: 700; opacity: 0.55; }
+.ghead-aside { font-size: 12.5px; opacity: 0.45; font-feature-settings: "tnum"; }
+list.plain.nodes > row.node { padding: 0 8px; min-height: 44px; }
+list.plain.nodes > row.more { padding: 0 8px 0 34px; min-height: 38px; }
+.more { font-size: 13px; color: @accent_color; font-weight: 500; }
+row.node .tag { font-size: 11.5px; font-weight: 700; opacity: 0.55; }
+row.node.current .name { color: @accent_color; font-weight: 700; }
+.check { color: @accent_color; }
+button.pill-small { border-radius: 99px; min-height: 28px; padding: 0 14px; font-size: 13px; }
+
+.vpath { margin: 6px 6px 4px 6px; }
 .vdot { min-width: 8px; min-height: 8px; margin-top: 6px; border-radius: 99px; background: mix(@window_fg_color, @view_bg_color, 0.6); }
 .vdot.strong { background: @accent_bg_color; }
 .vline { min-width: 2px; margin-top: 4px; background: alpha(currentColor, 0.14); }
-.vmain { font-size: 14px; }
+.vmain { font-size: 14.5px; }
 .vmain.strong { font-weight: 700; }
-button.chip { padding: 2px 10px; min-height: 26px; border-radius: 99px; font-size: 12.5px; font-weight: 500; }
-.tray { padding: 18px 16px 10px 16px; }
-list.plain > row.tray-row { padding: 9px 6px; }
-button.omni-row label { font-weight: normal; }
-button.omni-row label.omni-title { font-weight: 500; }
-button.omni-row label.omni-act { font-weight: 600; }
-.tray .state { font-weight: 700; font-size: 14px; }
-.tray .speed { font-size: 12.5px; opacity: 0.55; font-feature-settings: "tnum"; }
+
+/* ── Tray ────────────────────────────────────────────────── */
+.tray { padding: 18px 14px 10px 14px; }
+.tray-more { margin: 4px 0 4px 34px; }

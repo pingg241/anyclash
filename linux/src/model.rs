@@ -190,16 +190,22 @@ fn demo_rule_set(name: &str, host: &str) -> bool {
         "geosite:apple" => &["apple.com", "icloud.com", "mzstatic.com"],
         "geosite:cn" => &["baidu.com", "qq.com", "bilibili.com", "taobao.com", "zhihu.com", "163.com", "jd.com"],
         "geosite:category-ads-all" => &["doubleclick.net", "googlesyndication.com"],
+        "geosite:github" => &["github.com", "githubusercontent.com", "github.io"],
+        "geosite:google" => &["google.com", "gstatic.com", "googleapis.com"],
+        "geosite:microsoft" => &["microsoft.com", "live.com", "office.com", "bing.com"],
+        "geosite:spotify" => &["spotify.com", "scdn.co"],
+        "geosite:disney" => &["disneyplus.com", "bamgrid.com"],
+        "geosite:steam" => &["steampowered.com", "steamcontent.com", "steamcommunity.com"],
         _ => &[],
     };
     list.iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
-fn node(name: &str, region: &'static str, protocol: &'static str, ratio: f32, delay: Option<u32>) -> Node {
+pub fn node(name: &str, region: &'static str, protocol: &'static str, ratio: f32, delay: Option<u32>) -> Node {
     Node { name: name.into(), region, protocol, udp: protocol != "HTTP", ratio, delay, group: false }
 }
 
-fn member(name: &str) -> Node {
+pub fn member(name: &str) -> Node {
     Node { name: name.into(), region: "", protocol: "", udp: true, ratio: 1.0, delay: None, group: true }
 }
 
