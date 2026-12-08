@@ -1,8 +1,9 @@
 /* anyclash keeps Adwaita and changes only what carries meaning. Colour is
    used for state (latency, blocked, on/off), never for decoration. */
 
-@define-color accent_bg_color #4c5fd5;
-@define-color accent_fg_color #ffffff;
+/* Palette lives in ui.rs (light and dark). Type: Inter for Latin and
+   figures, Noto Sans CJK for Chinese. */
+window { font-family: "Inter", "Noto Sans CJK SC", sans-serif; }
 
 .tnum { font-feature-settings: "tnum"; }
 .quiet { opacity: 0.62; }
@@ -46,7 +47,7 @@
 
 list.plain { background: none; }
 list.plain > row { padding: 0; border-radius: 8px; }
-list.plain > row:not(:last-child) { border-bottom: 1px solid alpha(currentColor, 0.07); border-radius: 0; }
+list.plain > row { border-radius: 14px; }
 list.plain > row:hover { background: alpha(currentColor, 0.04); }
 .share-row { padding: 11px 8px; }
 .share-row .name { font-weight: 600; }
@@ -115,69 +116,106 @@ list.plain.log > row { padding: 7px 8px; border-bottom: none; }
 list.plain > row.profile { padding: 10px 8px; }
 .profile-name { font-size: 14px; font-weight: 600; }
 
-/* ── Home: phone first, one column ──────────────────────── */
-.home { padding: 6px 16px 32px 16px; }
-.power-state { font-size: 24px; font-weight: 800; letter-spacing: -0.01em; }
-.power-meta { font-size: 13px; opacity: 0.6; font-feature-settings: "tnum"; }
-.home .modes { margin-top: 14px; }
-.home .modes button { min-height: 30px; }
-entry.omni, .omni { min-height: 38px; border-radius: 10px; margin-top: 12px; }
+/* ── Home: phone first, one column ──────────────────────────────
+   No hairlines. Rows are tall enough for a thumb and set apart by space;
+   sections by a heading. Ink at full strength is what you read first,
+   ink at 55% is the detail. */
+.home { padding: 4px 16px 40px 16px; }
+headerbar { box-shadow: none; }
 
-.sec { margin: 26px 2px 4px 2px; min-height: 28px; }
-.sec-title { font-size: 15px; font-weight: 700; }
-button.sec-more, button.sec-more label { font-size: 13px; font-weight: 500; color: @accent_color; padding: 0 6px; min-height: 26px; }
+/* The slab: what is in effect now. Always the inverse of the page. */
+.slab { background: @slab_bg; color: @slab_fg; border-radius: 24px; padding: 18px 18px 8px 18px; }
+.slab .live { border-radius: 99px; background: @signal; }
+.slab.off .live { background: alpha(@slab_fg, 0.3); }
+.slab-state { font-size: 14px; font-weight: 600; opacity: 0.72; }
+.slab switch { background: alpha(@slab_fg, 0.22); border: none; }
+.slab switch:checked { background: @signal; }
+.slab switch slider { background: @slab_fg; box-shadow: none; }
+.slab switch:checked slider { background: #ffffff; }
+button.slab-open { padding: 14px 0 6px 0; margin: 0; color: @slab_fg; border-radius: 12px; background: none; }
+button.slab-open:hover { background: alpha(@slab_fg, 0.06); }
+.slab-exit { font-family: "Inter Display", "Inter", "Noto Sans CJK SC"; font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }
+.slab-meta { font-size: 14px; opacity: 0.6; }
+.slab.off .slab-exit { opacity: 0.4; }
+.slab-nums { margin: 14px 0 12px 0; }
+.slab-nums .num { font-family: "Inter Display", "Inter"; font-size: 22px; font-weight: 700; font-feature-settings: "tnum"; letter-spacing: -0.01em; }
+.slab-nums .cap { font-size: 12.5px; opacity: 0.5; margin-top: 1px; }
+.slab-modes { border-top: 1px solid alpha(@slab_fg, 0.14); padding-top: 6px; margin: 0 -10px; }
+.slab-modes button { background: none; box-shadow: none; color: alpha(@slab_fg, 0.5); min-height: 44px;
+                     font-size: 15px; font-weight: 600; border-radius: 14px; }
+.slab-modes button:hover { color: @slab_fg; }
+.slab-modes button:checked { color: @slab_fg; background: alpha(@slab_fg, 0.1); font-weight: 800; }
 
-list.plain > row.hrow { padding: 0 8px; min-height: 46px; }
-list.plain > row.hrow.two { padding: 7px 8px; }
-row.hrow .name, row.node .name { font-size: 14.5px; font-weight: 500; }
-row.hrow .pick { font-size: 13.5px; opacity: 0.6; }
-.sub { font-size: 12.5px; opacity: 0.58; }
-.ms { font-size: 13px; font-weight: 600; font-feature-settings: "tnum"; }
-.ms.fast { color: @success_color; }
-.ms.mid { color: @warning_color; }
-.ms.slow { color: @error_color; }
-.ms.timeout { opacity: 0.35; font-weight: 500; }
-.rate-small { font-size: 13px; font-feature-settings: "tnum"; opacity: 0.75; }
-.share { margin: 6px 8px 0 8px; }
-.legend { margin: 6px 4px 6px 4px; opacity: 0.75; }
-.foot { font-size: 12.5px; opacity: 0.5; margin: 10px 8px 0 8px; }
+/* Fields: filled, no outline until you type. */
+entry.omni, entry.find { min-height: 48px; border-radius: 14px; padding: 0 14px; font-size: 15px;
+                         background: @paper_deep; box-shadow: none; outline: none; }
+entry.omni { margin-top: 14px; }
+entry.omni:focus-within, entry.find:focus-within { outline: 2px solid alpha(@ink, 0.85); outline-offset: -2px; }
+entry.omni image, entry.find image { opacity: 0.5; }
 
-/* The open view in the column. */
-list.plain > row.here { background: alpha(@accent_bg_color, 0.12); border-radius: 8px; border-bottom-color: transparent; }
+.sec { margin: 30px 4px 6px 4px; min-height: 32px; }
+.sec-title { font-size: 21px; font-weight: 800; letter-spacing: -0.01em; }
+button.sec-more { color: @ink; padding: 0 4px; min-height: 32px; font-size: 14px; font-weight: 600; }
+button.sec-more image { -gtk-icon-size: 12px; opacity: 0.6; }
 
-.narrow list.plain > row.here { background: none; border-bottom: 1px solid alpha(currentColor, 0.07); border-radius: 0; }
-row.node .pick { font-size: 13.5px; opacity: 0.6; }
+list.plain > row.hrow, list.plain > row.node, list.plain > row.more { border-bottom: none; border-radius: 14px; }
+list.plain > row.hrow { padding: 0 8px; min-height: 56px; }
+list.plain > row.hrow.two { padding: 10px 8px; min-height: 64px; }
+list.plain > row:hover { background: alpha(@ink, 0.045); }
+row.hrow .name, row.node .name { font-size: 16px; font-weight: 500; }
+row.hrow .pick, row.node .pick { font-size: 14px; opacity: 0.55; }
+.sub { font-size: 13.5px; opacity: 0.55; }
+.rate-small { font-size: 14px; font-weight: 600; font-feature-settings: "tnum"; }
+
+/* Latency meter. */
+.meter .bar { background: alpha(currentColor, 0.16); border-radius: 1px; }
+.meter.q3 .bar, .meter.q2 .b1, .meter.q2 .b2, .meter.q1 .b1 { background: currentColor; }
+.meter.q1 { color: @accent_color; }
+.meter.q0 { opacity: 0.45; }
+.ms { font-size: 14px; font-weight: 600; font-feature-settings: "tnum"; }
+.meter.q2 .ms { opacity: 0.7; }
+
+.share { margin: 8px 4px 0 4px; }
+.legend { margin: 8px 0 6px 0; }
+.legend label { font-size: 13px; opacity: 0.75; }
+.foot { font-size: 13.5px; opacity: 0.5; margin: 12px 8px 0 8px; }
+
+/* The open view in the column, on a wide window. */
+list.plain > row.here { background: alpha(@ink, 0.07); }
+.narrow list.plain > row.here { background: none; }
 
 /* ── Detail pages ────────────────────────────────────────── */
-.detail { padding: 14px 16px 36px 16px; }
-.now { margin: 4px 4px 14px 4px; }
-.now .now-name { font-size: 26px; }
-.lead { margin: 0 4px 4px 4px; }
-entry.find { min-height: 36px; border-radius: 10px; }
-.chip-strip { margin: 10px 0 2px 0; }
-.chips button { border-radius: 99px; min-height: 30px; padding: 0 12px; font-size: 13px; font-weight: 500;
-                background: alpha(currentColor, 0.07); box-shadow: none; }
-.chips button label { font-weight: 500; }
-.chips button:checked { background: @accent_bg_color; color: @accent_fg_color; }
-list.plain > row.head { padding: 18px 8px 4px 8px; border-bottom: none; min-height: 0; }
+.detail { padding: 8px 16px 40px 16px; }
+.slab.small { padding: 16px 18px 18px 18px; margin-bottom: 14px; border-radius: 22px; }
+.slab .now-name { font-family: "Inter Display", "Inter", "Noto Sans CJK SC"; font-size: 28px; font-weight: 800;
+                  letter-spacing: -0.02em; margin-top: 8px; }
+.slab .now-meta { font-size: 14px; opacity: 0.6; }
+.chip-strip { margin: 12px 0 4px 0; }
+.chips button { border-radius: 12px; min-height: 38px; padding: 0 14px; background: @paper_deep; box-shadow: none; }
+.chips button label { font-size: 14px; font-weight: 600; }
+.chips button:checked { background: @ink; color: @paper; }
+list.plain > row.head { padding: 24px 8px 6px 8px; min-height: 0; border-bottom: none; }
 list.plain > row.head:hover { background: none; }
-.ghead { font-size: 12.5px; font-weight: 700; opacity: 0.55; }
-.ghead-aside { font-size: 12.5px; opacity: 0.45; font-feature-settings: "tnum"; }
-list.plain.nodes > row.node { padding: 0 8px; min-height: 44px; }
-list.plain.nodes > row.more { padding: 0 8px 0 34px; min-height: 38px; }
-.more { font-size: 13px; color: @accent_color; font-weight: 500; }
-row.node .tag { font-size: 11.5px; font-weight: 700; opacity: 0.55; }
-row.node.current .name { color: @accent_color; font-weight: 700; }
-.check { color: @accent_color; }
-button.pill-small { border-radius: 99px; min-height: 28px; padding: 0 14px; font-size: 13px; }
+.ghead { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; opacity: 0.5; }
+.ghead-aside { font-size: 13px; opacity: 0.45; font-feature-settings: "tnum"; }
+list.plain.nodes > row.node { padding: 0 8px 0 0; min-height: 56px; }
+list.plain.nodes > row.more { padding: 0 8px 0 18px; min-height: 48px; }
+.more { font-size: 14px; font-weight: 600; }
+row.node .tag { font-size: 12px; font-weight: 700; opacity: 0.5; }
+.mark { border-radius: 0 3px 3px 0; }
+row.node.current .mark { background: @signal; }
+row.node.current .name { font-weight: 800; }
+list.plain.nodes > row.node.current { background: alpha(@ink, 0.06); }
+button.pill-small { border-radius: 12px; min-height: 36px; padding: 0 14px; font-size: 14px; }
 
 .vpath { margin: 6px 6px 4px 6px; }
-.vdot { min-width: 8px; min-height: 8px; margin-top: 6px; border-radius: 99px; background: mix(@window_fg_color, @view_bg_color, 0.6); }
-.vdot.strong { background: @accent_bg_color; }
-.vline { min-width: 2px; margin-top: 4px; background: alpha(currentColor, 0.14); }
-.vmain { font-size: 14.5px; }
-.vmain.strong { font-weight: 700; }
+.vdot { min-width: 8px; min-height: 8px; margin-top: 6px; border-radius: 99px; background: alpha(@ink, 0.35); }
+.vdot.strong { background: @signal; }
+.vline { min-width: 2px; margin-top: 4px; background: alpha(@ink, 0.14); }
+.vmain { font-size: 16px; }
+.vmain.strong { font-weight: 800; }
 
 /* ── Tray ────────────────────────────────────────────────── */
 .tray { padding: 18px 14px 10px 14px; }
 .tray-more { margin: 4px 0 4px 34px; }
+row.node.current .name { color: @ink; }

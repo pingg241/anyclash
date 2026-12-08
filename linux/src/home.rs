@@ -124,6 +124,19 @@ pub fn build(application: &adw::Application) -> (adw::ApplicationWindow, App) {
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     win.add_breakpoint(narrow);
 
+    // Phone width: no window buttons. On a phone the app owns the screen
+    // and buttons for minimising a window mean nothing there.
+    // Only one breakpoint applies at a time, so this one collapses too.
+    let phone = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 500sp").unwrap());
+    phone.add_setter(&split, "collapsed", Some(&true.to_value()));
+    if let Some(settings) = gtk::Settings::default() {
+        let normal = settings.gtk_decoration_layout();
+        let s = settings.clone();
+        phone.connect_apply(move |_| s.set_gtk_decoration_layout(Some(":")));
+        phone.connect_unapply(move |_| settings.set_gtk_decoration_layout(normal.as_deref()));
+    }
+    win.add_breakpoint(phone);
+
     // A highlighted row means "this is open beside you", which is only true
     // when the detail is beside the column.
     split.connect_collapsed_notify(|s| {
@@ -151,39 +164,58 @@ pub fn build(application: &adw::Application) -> (adw::ApplicationWindow, App) {
     if first.is_none() {
         split.set_show_content(false);
     }
+    // Nothing is focused until you reach for it, so no field opens with a ring.
+    let w = win.clone();
+    glib::idle_add_local_once(move || gtk::prelude::GtkWindowExt::set_focus(&w, None::<&gtk::Widget>));
     (win, app)
 }
 
 // ── Small pieces ─────────────────────────────────────────────────────
 
-fn ms(delay: Option<u32>) -> gtk::Label {
-    let (text, class) = match delay {
-        Some(d) => (
-            format!("{d} ms"),
-            if d <= 120 {
-                "fast"
-            } else if d <= 300 {
-                "mid"
-            } else {
-                "slow"
-            },
-        ),
-        None => ("超时".to_owned(), "timeout"),
-    };
-    let l = label(&text, &["ms", class]);
-    l.set_xalign(1.0);
-    l.set_width_request(54);
-    l
+/// Latency as three bars and a number. Good, fair and poor differ by how
+/// many bars are inked, so the list reads at a glance without traffic-light
+/// colours; only poor takes the signal colour.
+#[derive(Clone)]
+struct Meter {
+    root: gtk::Box,
+    text: gtk::Label,
 }
 
-fn set_ms(l: &gtk::Label, delay: Option<u32>) {
-    let fresh = ms(delay);
-    l.set_text(&fresh.text());
-    for c in ["fast", "mid", "slow", "timeout"] {
-        if fresh.has_css_class(c) {
-            l.add_css_class(c);
-        } else {
-            l.remove_css_class(c);
+impl Meter {
+    fn new(delay: Option<u32>) -> Self {
+        let root = hbox(8);
+        root.add_css_class("meter");
+        let bars = hbox(2);
+        bars.set_valign(gtk::Align::Center);
+        bars.set_height_request(12);
+        for (i, h) in [5, 8, 12].into_iter().enumerate() {
+            let bar = gtk::Box::builder().width_request(3).height_request(h).valign(gtk::Align::End).build();
+            bar.add_css_class("bar");
+            bar.add_css_class(["b1", "b2", "b3"][i]);
+            bars.append(&bar);
+        }
+        let text = label("", &["ms"]);
+        text.set_xalign(1.0);
+        text.set_width_request(50);
+        root.append(&bars);
+        root.append(&text);
+        let m = Self { root, text };
+        m.set(delay);
+        m
+    }
+
+    fn set(&self, delay: Option<u32>) {
+        let (text, q) = match delay {
+            Some(d) => (format!("{d} ms"), if d <= 120 { "q3" } else if d <= 300 { "q2" } else { "q1" }),
+            None => ("超时".to_owned(), "q0"),
+        };
+        self.text.set_text(&text);
+        for c in ["q0", "q1", "q2", "q3"] {
+            if c == q {
+                self.root.add_css_class(c);
+            } else {
+                self.root.remove_css_class(c);
+            }
         }
     }
 }
@@ -203,7 +235,10 @@ fn heading(title: &str, more: Option<(String, Box<dyn Fn()>)>) -> gtk::Box {
     t.set_hexpand(true);
     h.append(&t);
     if let Some((text, f)) = more {
-        let b = gtk::Button::builder().label(&text).css_classes(["flat", "sec-more"]).build();
+        let inner = hbox(4);
+        inner.append(&label(&text, &[]));
+        inner.append(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let b = gtk::Button::builder().child(&inner).css_classes(["flat", "sec-more"]).valign(gtk::Align::Center).build();
         b.connect_clicked(move |_| f());
         h.append(&b);
     }
@@ -232,10 +267,10 @@ fn group_row(nav: &Nav, name: &str) -> gtk::ListBoxRow {
     pick.set_hexpand(true);
     pick.set_xalign(1.0);
     pick.set_ellipsize(gtk::pango::EllipsizeMode::Start);
-    let speed = ms(None);
+    let speed = Meter::new(None);
     line.append(&n);
     line.append(&pick);
-    line.append(&speed);
+    line.append(&speed.root);
     let row = gtk::ListBoxRow::builder().child(&line).build();
     row.add_css_class("hrow");
     let name = name.to_owned();
@@ -243,8 +278,8 @@ fn group_row(nav: &Nav, name: &str) -> gtk::ListBoxRow {
     nav.app.watch(move |s| {
         let (text, delay, timed) = pick_line(s, &name);
         pick.set_text(&text);
-        speed.set_visible(timed);
-        set_ms(&speed, delay);
+        speed.root.set_visible(timed);
+        speed.set(delay);
     });
     row
 }
@@ -287,53 +322,10 @@ fn rate_text(bps: f64) -> String {
 // ── The column ───────────────────────────────────────────────────────
 
 fn home(nav: &Nav) -> adw::NavigationPage {
-    let app = &nav.app;
     let body = vbox(0);
     body.add_css_class("home");
 
-    // On or off, how much, and the mode. Nothing else competes with it.
-    let top = hbox(12);
-    let text = vbox(2);
-    text.set_hexpand(true);
-    let state = label("", &["power-state"]);
-    let meta = label("", &["power-meta"]);
-    text.append(&state);
-    text.append(&meta);
-    let switch = gtk::Switch::builder().valign(gtk::Align::Center).tooltip_text("开关代理").build();
-    top.append(&text);
-    top.append(&switch);
-    body.append(&top);
-    {
-        let a = app.clone();
-        switch.connect_state_set(move |_, on| {
-            if a.read(|s| s.on) != on {
-                a.update(|s| s.on = on);
-            }
-            glib::Propagation::Proceed
-        });
-        app.watch(move |s| {
-            switch.set_active(s.on);
-            state.set_text(if s.on { "已连接" } else { "未连接" });
-            meta.set_text(&if s.on {
-                format!("↓ {}   ↑ {}", rate_text(s.down), rate_text(s.up))
-            } else {
-                "所有流量直接走本机网络".into()
-            });
-        });
-    }
-    let (modes, buttons) = widgets::segmented(&["规则", "全局", "直连"]);
-    modes.add_css_class("modes");
-    for (b, mode) in buttons.iter().zip([Mode::Rule, Mode::Global, Mode::Direct]) {
-        let a = app.clone();
-        b.connect_toggled(move |b| {
-            if b.is_active() && a.read(|s| s.mode) != mode {
-                a.update(|s| s.mode = mode);
-            }
-        });
-        let w = b.clone();
-        app.watch(move |s| w.set_active(s.mode == mode));
-    }
-    body.append(&modes);
+    body.append(&slab(nav));
 
     let search = gtk::SearchEntry::builder().placeholder_text("搜索网站、节点、分组或规则").build();
     search.add_css_class("omni");
@@ -365,7 +357,7 @@ fn home(nav: &Nav) -> adw::NavigationPage {
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&body).build();
     let view = adw::ToolbarView::new();
     let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&adw::WindowTitle::new("anyclash", "")));
+    header.set_show_title(false);
     let menu = gtk::gio::Menu::new();
     menu.append(Some("导入配置…"), Some("win.import"));
     menu.append(Some("编辑配置文件"), Some("win.raw"));
@@ -375,6 +367,105 @@ fn home(nav: &Nav) -> adw::NavigationPage {
     view.add_top_bar(&header);
     view.set_content(Some(&scroll));
     adw::NavigationPage::builder().title("anyclash").tag("home").child(&view).build()
+}
+
+/// The one heavy thing on the screen: whether it is on, where the main
+/// group leaves from and how that exit is doing, and the mode. Tapping the
+/// exit opens the main group.
+fn slab(nav: &Nav) -> gtk::Box {
+    let app = &nav.app;
+    let slab = vbox(0);
+    slab.add_css_class("slab");
+
+    let top = hbox(10);
+    let live = gtk::Box::builder().width_request(8).height_request(8).valign(gtk::Align::Center).build();
+    live.add_css_class("live");
+    let state = label("", &["slab-state"]);
+    state.set_hexpand(true);
+    state.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let switch = gtk::Switch::builder().valign(gtk::Align::Center).tooltip_text("开关代理").build();
+    top.append(&live);
+    top.append(&state);
+    top.append(&switch);
+    slab.append(&top);
+
+    let exit = vbox(4);
+    let name = label("", &["slab-exit"]);
+    name.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let meta = label("", &["slab-meta"]);
+    meta.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    exit.append(&name);
+    exit.append(&meta);
+    let open = gtk::Button::builder().child(&exit).css_classes(["flat", "slab-open"]).build();
+    let n = nav.clone();
+    open.connect_clicked(move |_| n.open(View::Group("节点选择".into())));
+    slab.append(&open);
+
+    let nums = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).build();
+    nums.add_css_class("slab-nums");
+    let stat = |cap: &str| {
+        let v = vbox(0);
+        let value = label("", &["num"]);
+        value.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        v.append(&value);
+        v.append(&label(cap, &["cap"]));
+        nums.append(&v);
+        value
+    };
+    let (delay, down, up) = (stat("延迟"), stat("下载"), stat("上传"));
+    slab.append(&nums);
+
+    let modes = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).homogeneous(true).build();
+    modes.add_css_class("slab-modes");
+    let mut first: Option<gtk::ToggleButton> = None;
+    for (text, mode) in [("规则", Mode::Rule), ("全局", Mode::Global), ("直连", Mode::Direct)] {
+        let b = gtk::ToggleButton::with_label(text);
+        b.set_group(first.as_ref());
+        first.get_or_insert(b.clone());
+        let a = app.clone();
+        b.connect_toggled(move |b| {
+            if b.is_active() && a.read(|s| s.mode) != mode {
+                a.update(|s| s.mode = mode);
+            }
+        });
+        let w = b.clone();
+        app.watch(move |s| w.set_active(s.mode == mode));
+        modes.append(&b);
+    }
+    slab.append(&modes);
+
+    let a = app.clone();
+    switch.connect_state_set(move |_, on| {
+        if a.read(|s| s.on) != on {
+            a.update(|s| s.on = on);
+        }
+        glib::Propagation::Proceed
+    });
+    let sl = slab.clone();
+    app.watch(move |s| {
+        switch.set_active(s.on);
+        if s.on {
+            sl.remove_css_class("off");
+        } else {
+            sl.add_css_class("off");
+        }
+        state.set_text(if s.on { "已连接" } else { "未连接 · 流量直接走本机网络" });
+        let exit = s.resolve("节点选择");
+        name.set_text(exit.map(|e| node_title(&e.name)).unwrap_or("直连"));
+        let mut parts = vec!["节点选择".to_owned()];
+        if let Some(e) = exit.filter(|e| e.name != "DIRECT" && e.name != "REJECT") {
+            parts.push(e.protocol.to_owned());
+            if e.ratio != 1.0 {
+                parts.push(format!("{} 倍流量", e.ratio));
+            }
+        }
+        meta.set_text(&parts.join(" · "));
+        let d = exit.and_then(|e| e.delay);
+        delay.set_text(&if s.on { d.map(|d| format!("{d} ms")).unwrap_or("超时".into()) } else { "—".into() });
+        down.set_text(&if s.on { rate_text(s.down) } else { "—".into() });
+        up.set_text(&if s.on { rate_text(s.up) } else { "—".into() });
+    });
+    slab
 }
 
 /// The groups you choose an exit for, busiest first. Region groups and
@@ -705,12 +796,13 @@ fn group_page(nav: &Nav, name: &str) -> adw::NavigationPage {
 
     // What it uses now.
     let now_box = vbox(2);
-    now_box.add_css_class("now");
+    now_box.add_css_class("slab");
+    now_box.add_css_class("small");
     let now_name = label("", &["now-name"]);
     now_name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     let now_meta = label("", &["now-meta"]);
     now_meta.set_wrap(true);
-    now_box.append(&label("现在用", &["smallcaps"]));
+    now_box.append(&label("现在用", &["slab-state"]));
     now_box.append(&now_name);
     now_box.append(&now_meta);
     body.append(&now_box);
@@ -1009,10 +1101,10 @@ fn render_nodes(s: &State, g: &str, f: &Filter, list: &gtk::ListBox) -> Vec<Act>
 
 fn node_row(s: &State, n: &Node, current: bool, delay: Option<u32>) -> gtk::ListBoxRow {
     let line = hbox(10);
-    let check = gtk::Image::from_icon_name("object-select-symbolic");
-    check.add_css_class("check");
-    check.set_opacity(if current { 1.0 } else { 0.0 });
-    line.append(&check);
+    // The pick is marked by a short bar of signal colour at the edge.
+    let mark = gtk::Box::builder().width_request(4).height_request(20).valign(gtk::Align::Center).build();
+    mark.add_css_class("mark");
+    line.append(&mark);
     let text = vbox(0);
     text.set_hexpand(true);
     text.set_valign(gtk::Align::Center);
@@ -1032,7 +1124,7 @@ fn node_row(s: &State, n: &Node, current: bool, delay: Option<u32>) -> gtk::List
         line.append(&label("无 UDP", &["tag"]));
     }
     if n.name != "DIRECT" && n.name != "REJECT" {
-        line.append(&ms(delay));
+        line.append(&Meter::new(delay).root);
     }
     let row = gtk::ListBoxRow::builder().child(&line).build();
     row.add_css_class("node");
@@ -1329,7 +1421,7 @@ pub fn tray(application: &adw::Application) -> (adw::ApplicationWindow, App) {
             p.set_ellipsize(gtk::pango::EllipsizeMode::Start);
             line.append(&p);
             if timed {
-                line.append(&ms(delay));
+                line.append(&Meter::new(delay).root);
             }
             col.append(&line);
             if g.name == expand {

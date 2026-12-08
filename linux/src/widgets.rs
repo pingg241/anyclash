@@ -5,16 +5,6 @@ use adw::prelude::*;
 
 use crate::ui::{hbox, label, vbox};
 
-/// Adwaita's palette, muted for categorical use.
-pub const HUES: [(f64, f64, f64); 6] = [
-    (0.30, 0.37, 0.84), // brand indigo
-    (0.16, 0.63, 0.60), // teal
-    (0.80, 0.47, 0.17), // orange
-    (0.57, 0.35, 0.78), // purple
-    (0.55, 0.57, 0.60), // gray, for direct
-    (0.80, 0.24, 0.25), // red, for blocked
-];
-
 pub fn delay_color(ms: u32) -> (f64, f64, f64) {
     match ms {
         0..=120 => (0.18, 0.65, 0.40),
@@ -92,10 +82,23 @@ pub fn sparkline(values: Vec<f64>) -> gtk::DrawingArea {
     area
 }
 
+/// Shares are told apart by how much ink they carry, not by hue: the
+/// first is full ink, later ones fade, direct is faintest. Blocked is the
+/// one place the signal colour appears.
+fn tone(ink: &gtk::gdk::RGBA, cr: &gtk::cairo::Context, i: usize) {
+    if i == 5 {
+        cr.set_source_rgb(0.89, 0.27, 0.11);
+        return;
+    }
+    let a = [1.0, 0.58, 0.36, 0.24, 0.14][i.min(4)];
+    cr.set_source_rgba(ink.red() as f64, ink.green() as f64, ink.blue() as f64, a);
+}
+
 /// One stacked bar for "where did today's traffic go".
 pub fn share_bar(parts: Vec<(f64, usize)>) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().content_height(10).hexpand(true).build();
-    area.set_draw_func(move |_, cr, w, h| {
+    area.set_draw_func(move |area, cr, w, h| {
+        let ink = area.color();
         let (w, h) = (w as f64, h as f64);
         let total: f64 = parts.iter().map(|p| p.0).sum::<f64>().max(1.0);
         let gap = 3.0;
@@ -104,8 +107,7 @@ pub fn share_bar(parts: Vec<(f64, usize)>) -> gtk::DrawingArea {
         let mut x = 0.0;
         for (i, (v, hue)) in parts.iter().enumerate() {
             let width = (usable * v / total).max(h);
-            let (cr_, cg, cb) = HUES[*hue];
-            cr.set_source_rgb(cr_, cg, cb);
+            tone(&ink, cr, *hue);
             let (left, right) = (i == 0, i == parts.len() - 1);
             cr.new_sub_path();
             let rl = if left { r } else { 1.5 };
@@ -124,9 +126,8 @@ pub fn share_bar(parts: Vec<(f64, usize)>) -> gtk::DrawingArea {
 
 pub fn swatch(hue: usize) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder().content_width(10).content_height(10).valign(gtk::Align::Center).build();
-    area.set_draw_func(move |_, cr, _, _| {
-        let (r, g, b) = HUES[hue];
-        cr.set_source_rgb(r, g, b);
+    area.set_draw_func(move |area, cr, _, _| {
+        tone(&area.color(), cr, hue);
         cr.arc(5.0, 5.0, 4.0, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
     });

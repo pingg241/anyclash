@@ -2,8 +2,57 @@
 
 use adw::prelude::*;
 
-const SCHEME_LIGHT: &str = "@define-color accent_color #3e50c6;";
-const SCHEME_DARK: &str = "@define-color accent_color #a9b3ff;";
+// The palette. Warm paper and ink rather than white and grey, and one
+// signal colour that only marks what is live or wrong. The slab, the block
+// that says what is in effect, is always the inverse of the page.
+const SCHEME_LIGHT: &str = "
+@define-color paper #edeae3;
+@define-color paper_deep #e2ded5;
+@define-color ink #161615;
+@define-color signal #e2461b;
+@define-color slab_bg #161615;
+@define-color slab_fg #edeae3;
+@define-color window_bg_color @paper;
+@define-color window_fg_color @ink;
+@define-color view_bg_color @paper;
+@define-color view_fg_color @ink;
+@define-color headerbar_bg_color @paper;
+@define-color headerbar_fg_color @ink;
+@define-color headerbar_backdrop_color @paper;
+@define-color sidebar_bg_color @paper;
+@define-color sidebar_fg_color @ink;
+@define-color card_bg_color #f6f4ef;
+@define-color popover_bg_color #f6f4ef;
+@define-color dialog_bg_color @paper;
+@define-color accent_bg_color @signal;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #b8360f;
+@define-color error_color #b8360f;
+";
+const SCHEME_DARK: &str = "
+@define-color paper #121211;
+@define-color paper_deep #201f1d;
+@define-color ink #ebe7df;
+@define-color signal #ff6a3d;
+@define-color slab_bg #ebe7df;
+@define-color slab_fg #121211;
+@define-color window_bg_color @paper;
+@define-color window_fg_color @ink;
+@define-color view_bg_color @paper;
+@define-color view_fg_color @ink;
+@define-color headerbar_bg_color @paper;
+@define-color headerbar_fg_color @ink;
+@define-color headerbar_backdrop_color @paper;
+@define-color sidebar_bg_color @paper;
+@define-color sidebar_fg_color @ink;
+@define-color card_bg_color #1b1a18;
+@define-color popover_bg_color #1b1a18;
+@define-color dialog_bg_color #1b1a18;
+@define-color accent_bg_color @signal;
+@define-color accent_fg_color #121211;
+@define-color accent_color #ff7f57;
+@define-color error_color #ff7f57;
+";
 
 pub fn load_css() {
     let display = gtk::gdk::Display::default().expect("a display");
