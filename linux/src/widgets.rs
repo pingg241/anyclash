@@ -15,7 +15,7 @@ pub const HUES: [(f64, f64, f64); 6] = [
     (0.80, 0.24, 0.25), // red, for blocked
 ];
 
-fn delay_color(ms: u32) -> (f64, f64, f64) {
+pub fn delay_color(ms: u32) -> (f64, f64, f64) {
     match ms {
         0..=120 => (0.18, 0.65, 0.40),
         121..=300 => (0.85, 0.60, 0.10),

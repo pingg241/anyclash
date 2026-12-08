@@ -4,7 +4,9 @@
 
 mod app;
 mod chart;
+mod concept;
 mod dialogs;
+mod flow;
 mod model;
 mod pages;
 mod shot;
@@ -20,7 +22,12 @@ fn main() -> gtk::glib::ExitCode {
     let application = adw::Application::builder().application_id(APP_ID).build();
     application.connect_startup(|_| ui::load_css());
     application.connect_activate(|application| {
-        let (window, app) = window::build(application);
+        // ANYCLASH_CONCEPT=map|tray opens the restructured design.
+        let (window, app) = match std::env::var("ANYCLASH_CONCEPT").as_deref() {
+            Ok("tray") => concept::tray(application),
+            Ok(_) => concept::build(application),
+            Err(_) => window::build(application),
+        };
         window.present();
         shot::maybe_capture(&window, &app);
     });
